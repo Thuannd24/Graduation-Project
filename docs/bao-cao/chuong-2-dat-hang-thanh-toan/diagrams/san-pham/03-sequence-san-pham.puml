@@ -1,0 +1,145 @@
+@startuml
+' Sơ đồ tuần tự thiết kế chi tiết (Design Sequence Diagram) — Cập nhật thông tin sản phẩm (Update Product v3.0)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 7 & 9.4)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+skinparam sequenceParticipantBackgroundColor #7ACFF5
+skinparam sequenceParticipantBorderColor #000000
+skinparam sequenceParticipantBorderThickness 1.2
+skinparam sequenceParticipantFontStyle bold
+skinparam sequenceActorBackgroundColor #7ACFF5
+skinparam sequenceActorBorderColor #000000
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #7ACFF5
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupBorderThickness 1.2
+skinparam sequenceGroupFontStyle bold
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title THIẾT KẾ TUẦN TỰ CHI TIẾT (DESIGN SEQUENCE DIAGRAM) — CẬP NHẬT THÔNG TIN SẢN PHẨM
+
+actor "Nhân viên / Admin" as Staff
+boundary "EditProductModal\n(React View)" as View
+control "AdminProduct\nController" as Ctrl
+control "ProductService\nImpl" as Svc
+database "Product\nRepository" as ProdRepo
+database "ProductAttribute\nRepository" as AttrRepo
+database "ProductVariant\nRepository" as VarRepo
+database "ProductImage\nRepository" as ImgRepo
+participant "MinIO File\nStorage" as MinIO
+queue "Kafka Event\nBroker" as Kafka
+
+== Giai đoạn 1: Mở modal & Tải dữ liệu hiện tại của sản phẩm ==
+
+Staff -> View : Nhấn nút [Sửa] tại dòng sản phẩm {productId}
+activate Staff
+activate View
+
+View -> Ctrl : GET /api/v1/public/products/{id}
+activate Ctrl
+Ctrl -> Svc : getProductById(id)
+activate Svc
+Svc -> ProdRepo : findById(id)
+activate ProdRepo
+ProdRepo --> Svc : return Product
+deactivate ProdRepo
+Svc -> Svc : convertToDto(product)
+Svc --> Ctrl : return ProductDto
+deactivate Svc
+Ctrl --> View : HTTP 200 OK (ProductDto)
+deactivate Ctrl
+View --> Staff : Hiển thị form chỉnh sửa đầy đủ thông số hiện tại
+
+== Giai đoạn 2: Tải lên hình ảnh mới (nếu có) ==
+
+opt Nhân viên chọn tải thêm hình ảnh sản phẩm
+  Staff -> View : Chọn tệp ảnh từ máy tính (FileList)
+  View -> Ctrl : POST /api/v1/admin/products/images (MultipartFile, JWT)
+  activate Ctrl
+  Ctrl -> MinIO : putObject(bucket, objectName, inputStream)
+  activate MinIO
+  MinIO --> Ctrl : return publicUrl (MinIO Object URL)
+  deactivate MinIO
+  Ctrl --> View : HTTP 200 OK {imageUrl: publicUrl}
+  deactivate Ctrl
+  View --> Staff : Hiển thị xem trước ảnh mới trên form
+end
+
+== Giai đoạn 3: Xác nhận lưu thông tin cập nhật ==
+
+Staff -> View : Chỉnh sửa giá, mô tả, specs, SKU và nhấn "Lưu thay đổi"
+View -> View : validateClientSide()
+View -> Ctrl : PUT /api/v1/admin/products/{id} (JWT, ProductDto)
+activate Ctrl
+
+Ctrl -> Ctrl : @PreAuthorize("hasAnyRole('ROLE_ADMIN', 'ROLE_STAFF')")
+Ctrl -> Ctrl : validate(@Valid ProductDto)
+Ctrl -> Svc : updateProduct(id, productDto)
+activate Svc
+
+Svc -> ProdRepo : findById(id)
+activate ProdRepo
+ProdRepo --> Svc : return Product
+deactivate ProdRepo
+
+Svc -> ProdRepo : findBySlug(productDto.getSlug())
+activate ProdRepo
+ProdRepo --> Svc : return Optional<Product> (kiểm tra trùng lặp)
+deactivate ProdRepo
+
+alt Slug bị trùng lặp với sản phẩm khác
+  Svc --> Ctrl : throw IllegalArgumentException("Slug đã tồn tại")
+  Ctrl --> View : HTTP 400 Bad Request (Error: Slug đã tồn tại)
+  View --> Staff : Hiển thị thông báo lỗi, yêu cầu đổi slug
+else Slug hợp lệ
+  Svc -> Svc : updateBasicFields(name, price, salePrice, description, category, brand)
+  
+  Svc -> AttrRepo : deleteByProductId(id)
+  activate AttrRepo
+  AttrRepo --> Svc : done
+  deactivate AttrRepo
+  Svc -> AttrRepo : saveAll(newAttributeValues)
+
+  Svc -> VarRepo : deleteByProductId(id)
+  activate VarRepo
+  VarRepo --> Svc : done
+  deactivate VarRepo
+  Svc -> VarRepo : saveAll(newProductVariants)
+
+  Svc -> ImgRepo : deleteByProductId(id)
+  activate ImgRepo
+  ImgRepo --> Svc : done
+  deactivate ImgRepo
+  Svc -> ImgRepo : saveAll(newProductImages)
+
+  Svc -> ProdRepo : save(product)
+  activate ProdRepo
+  ProdRepo --> Svc : savedProduct (Commit CSDL)
+  deactivate ProdRepo
+
+  Svc ->> Kafka : publish ProductUpdatedEvent (đồng bộ Elasticsearch)
+  Svc --> Ctrl : return ProductDto
+  deactivate Svc
+
+  Ctrl --> View : HTTP 200 OK (ApiResponse.success(productDto))
+  deactivate Ctrl
+
+  View --> Staff : Đóng modal, hiển thị Toast: "Cập nhật sản phẩm thành công!"
+  deactivate View
+  deactivate Staff
+end
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

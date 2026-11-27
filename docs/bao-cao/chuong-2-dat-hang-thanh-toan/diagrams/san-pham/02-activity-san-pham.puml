@@ -1,0 +1,73 @@
+@startuml
+' Sơ đồ hoạt động (Activity Diagram) — Quy trình Thêm mới & Cập nhật Sản phẩm (Mức nghiệp vụ)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 6)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam activityBackgroundColor #7DCFF0
+skinparam activityBorderColor #000000
+skinparam activityBorderThickness 1
+
+skinparam activityDiamondBackgroundColor #7DCFF0
+skinparam activityDiamondBorderColor #000000
+skinparam activityDiamondBorderThickness 1
+
+skinparam swimlaneTitleBackgroundColor #FFFFFF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #000000
+skinparam swimlaneBorderThickness 1.5
+
+title BIỂU ĐỒ HOẠT ĐỘNG (ACTIVITY DIAGRAM) — QUY TRÌNH THÊM MỚI & CẬP NHẬT SẢN PHẨM
+
+|Nhân viên / Admin|
+start
+:Mở trang Quản lý sản phẩm;
+:Chọn "Thêm mới" hoặc "Chỉnh sửa sản phẩm";
+
+|Hệ thống Backend (AuraTech)|
+:Tải dữ liệu danh mục,\nthương hiệu & cấu hình thuộc tính;
+:Hiển thị form nhập liệu sản phẩm;
+
+|Nhân viên / Admin|
+:Nhập thông tin cơ bản\n(Tên, Giá, Mô tả, Slug);
+:Cấu hình thông số kỹ thuật động;
+:Thêm danh sách biến thể SKU (Màu sắc, Dung lượng);
+if (Có tải lên hình ảnh mới?) then (Có)
+  :Chọn tệp hình ảnh từ thiết bị;
+  |Dịch vụ lưu trữ MinIO|
+  :Tiếp nhận và lưu trữ tệp ảnh;
+  :Trả về đường dẫn URL ảnh;
+  |Nhân viên / Admin|
+  :Gắn URL ảnh vào sản phẩm;
+else (Không)
+endif
+
+:Nhấn nút "Lưu thay đổi";
+
+|Hệ thống Backend (AuraTech)|
+:Kiểm tra tính hợp lệ dữ liệu form;
+if (Dữ liệu hợp lệ & Không trùng Slug?) then (Không)
+  :Thông báo lỗi\n(Trùng Slug hoặc thiếu trường bắt buộc);
+  |Nhân viên / Admin|
+  :Nhận thông báo lỗi & chỉnh sửa lại;
+  stop
+else (Có)
+  :Lưu thông tin sản phẩm cha (Product);
+  :Đồng bộ thông số kỹ thuật động (Attributes);
+  :Lưu danh sách biến thể SKU (Variants);
+  :Lưu danh sách ảnh sản phẩm (Images);
+  :Gửi sự kiện đồng bộ tìm kiếm sang Elasticsearch;
+  :Trả về thông báo thao tác thành công;
+  |Nhân viên / Admin|
+  :Nhận thông báo thành công & đóng form;
+  stop
+endif
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

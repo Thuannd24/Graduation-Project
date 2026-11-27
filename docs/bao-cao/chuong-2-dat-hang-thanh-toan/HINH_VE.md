@@ -1,95 +1,221 @@
-# Bộ sơ đồ đặt hàng và thanh toán
+# Bộ sơ đồ theo UC đã chốt
 
-Đối chiếu source local ngày 06/11/2026; hoàn tất bộ render ngày 07/11/2026. [Mở mục lục ảnh](diagrams/index.html) · [Đối chiếu mã nguồn](diagrams/DOI_CHIEU_2026-11-06.md).
+[UC tổng](UC_TONG_QUAT.md) · [Mục lục ảnh](diagrams/index.html) · [Đối chiếu code](diagrams/DOI_CHIEU_2026-11-24.md).
 
-Các hình lớn nên đọc bằng SVG có phóng to. Mã DH-1…DH-4 và TT-1…TT-4 là mã tạm để nhóm đổi theo mục lục báo cáo.
+Bộ hình gồm **6 sơ đồ liên thông** trong `diagrams/quy-trinh`, **16 sơ đồ chi tiết** trong hai thư mục Đặt hàng/Thanh toán và **3 hình bổ trợ**. Các sơ đồ chi tiết được gắn với từng giai đoạn của cùng quy trình. Hai actor nghiệp vụ giữ nguyên Khách hàng và Nhân viên. Thành phần nội bộ, VNPay, Kafka và tác vụ nền xuất hiện ở mức kỹ thuật khi cần giải thích code; không phải thêm UC mới. Các hình ADMIN refund mở rộng nằm riêng ở phần bổ trợ.
 
-## UC04.1 — Đặt hàng
+## Quy trình liên thông
 
-### Use case
+Các hình này nối các giai đoạn nghiệp vụ; activity/sequence bên dưới giải thích chi tiết controller, service, dữ liệu và nhánh lỗi. Luồng liên thông không tạo thêm quan hệ include giữa Đặt hàng và Thanh toán trên UC.
 
-Use case phân biệt preview với tạo đơn thực sự, chỉ rõ product-service, inventory-service, promotion-service và user-service ở ngoài ranh giới phân hệ. Voucher và điểm là hành vi có điều kiện. Preview không được vẽ thành API bắt buộc phải thành công trước checkout.
+### Activity toàn quy trình
 
-![Đặt hàng — Use case](diagrams/dat-hang/01-use-case.svg)
+Từ giỏ và thông tin nhận hàng đến tạo đơn, COD/VNPay, xem kết quả; rẽ nhánh thử lại hoặc hủy.
 
-**Hình DH-1.** Đặt hàng — Use case, đối chiếu thành phần và hành vi trong code.
+![Activity toàn quy trình](diagrams/quy-trinh/01-activity-checkout-lien-thong.svg)
 
-[SVG](diagrams/dat-hang/01-use-case.svg) · [PNG](diagrams/dat-hang/01-use-case.png) · [PlantUML](diagrams/dat-hang/01-use-case.puml)
+[SVG](diagrams/quy-trinh/01-activity-checkout-lien-thong.svg) · [PNG](diagrams/quy-trinh/01-activity-checkout-lien-thong.png) · [PUML](diagrams/quy-trinh/01-activity-checkout-lien-thong.puml)
 
-### Activity
+### Sequence checkout liên thông
 
-Activity phân làn CheckoutPage, OrderController/OrderServiceImpl, Redis, các dịch vụ gRPC/Feign và MariaDB/JPA. Luồng thể hiện idempotency, đọc lại giá, giữ tồn từng item, TX1, ưu đãi, TX2 và xử lý lỗi trước/sau commit.
+FE gọi hai API nối tiếp; DB của Order/Payment độc lập, callback và consumer xử lý bất đồng bộ.
 
-![Đặt hàng — Activity](diagrams/dat-hang/02-activity.svg)
+![Sequence checkout liên thông](diagrams/quy-trinh/02-sequence-checkout-lien-thong.svg)
 
-**Hình DH-2.** Đặt hàng — Activity, đối chiếu thành phần và hành vi trong code.
+[SVG](diagrams/quy-trinh/02-sequence-checkout-lien-thong.svg) · [PNG](diagrams/quy-trinh/02-sequence-checkout-lien-thong.png) · [PUML](diagrams/quy-trinh/02-sequence-checkout-lien-thong.puml)
 
-[SVG](diagrams/dat-hang/02-activity.svg) · [PNG](diagrams/dat-hang/02-activity.png) · [PlantUML](diagrams/dat-hang/02-activity.puml)
+### Trạng thái Order trong quy trình
 
-### Sequence
+Các event thanh toán đi vào Order; giao vận và hoàn hàng là ngữ cảnh. Không trộn với Payment.status.
 
-Sequence đã được duyệt làm mẫu: 15 lifeline với controller, service, client, repository và database thực tế. Transaction lưu đơn, các lần cập nhật giá và transaction Outbox được tách rõ. Những phần rút gọn có khung ref và bảng đối chiếu riêng.
+![Trạng thái Order trong quy trình](diagrams/quy-trinh/03-state-order.svg)
 
-![Đặt hàng — Sequence](diagrams/dat-hang/03-sequence.svg)
+[SVG](diagrams/quy-trinh/03-state-order.svg) · [PNG](diagrams/quy-trinh/03-state-order.png) · [PUML](diagrams/quy-trinh/03-state-order.puml)
 
-**Hình DH-3.** Đặt hàng — Sequence, đối chiếu thành phần và hành vi trong code.
+### Trạng thái Payment trong quy trình
 
-[SVG](diagrams/dat-hang/03-sequence.svg) · [PNG](diagrams/dat-hang/03-sequence.png) · [PlantUML](diagrams/dat-hang/03-sequence.puml)
+Vòng đời thanh toán và hoàn tự động theo UC; Refund.status riêng, bản đầy đủ nằm ở bổ trợ.
 
-### Trạng thái
+![Trạng thái Payment trong quy trình](diagrams/quy-trinh/04-state-payment.svg)
 
-State theo Order.status, bao gồm PENDING, AWAITING_PAYMENT, CONFIRMED, SHIPPED, DELIVERED, CANCELLED, RETURNING và RETURNED. Trigger từ consumer, người dùng, quản trị và shipping webhook được ghi trên cạnh; không đồng nhất CONFIRMED với đã thu tiền.
+[SVG](diagrams/quy-trinh/04-state-payment.svg) · [PNG](diagrams/quy-trinh/04-state-payment.png) · [PUML](diagrams/quy-trinh/04-state-payment.puml)
 
-![Đặt hàng — Trạng thái](diagrams/dat-hang/04-state.svg)
+### Sequence hủy đơn - xử lý tiền
 
-**Hình DH-4.** Đặt hàng — Trạng thái, đối chiếu thành phần và hành vi trong code.
+Hai actor khởi xướng độc lập; HTTP hủy không chờ worker. SHIPPED chờ hàng về trước khi phát sự kiện hủy.
 
-[SVG](diagrams/dat-hang/04-state.svg) · [PNG](diagrams/dat-hang/04-state.png) · [PlantUML](diagrams/dat-hang/04-state.puml)
+![Sequence hủy đơn - xử lý tiền](diagrams/quy-trinh/05-sequence-huy-hoan-lien-thong.svg)
 
-## UC04.2 — Thanh toán
+[SVG](diagrams/quy-trinh/05-sequence-huy-hoan-lien-thong.svg) · [PNG](diagrams/quy-trinh/05-sequence-huy-hoan-lien-thong.png) · [PUML](diagrams/quy-trinh/05-sequence-huy-hoan-lien-thong.puml)
 
-### Use case
+### Sequence thử lại / đổi phương thức
 
-Use case bao gồm VNPay, COD, retry, callback, đọc trạng thái và các nghiệp vụ hoàn tiền. VNPay và order-service là actor ngoài phân hệ. Quyền ADMIN hoàn tiền được tách với quyền ADMIN/STAFF xem trạng thái; scheduler là thành phần nội bộ.
+Dùng cùng Order; guard chủ đơn, trạng thái, hạn, QueryDR lượt cũ, khóa và transaction trước khi mở lượt mới.
 
-![Thanh toán — Use case](diagrams/thanh-toan/01-use-case.svg)
+![Sequence thử lại / đổi phương thức](diagrams/quy-trinh/06-sequence-thanh-toan-lai.svg)
 
-**Hình TT-1.** Thanh toán — Use case, đối chiếu thành phần và hành vi trong code.
+[SVG](diagrams/quy-trinh/06-sequence-thanh-toan-lai.svg) · [PNG](diagrams/quy-trinh/06-sequence-thanh-toan-lai.png) · [PUML](diagrams/quy-trinh/06-sequence-thanh-toan-lai.puml)
 
-[SVG](diagrams/thanh-toan/01-use-case.svg) · [PNG](diagrams/thanh-toan/01-use-case.png) · [PlantUML](diagrams/thanh-toan/01-use-case.puml)
+## Đặt hàng
 
-### Activity
+### UC Order
 
-Activity mô tả khởi tạo, kiểm tra lượt cũ, nhánh COD/VNPay và xử lý callback hiện tại/cũ/muộn. Request callback là tương tác độc lập. Browser nhận redirect rồi FE đọc trạng thái chính thức; IPN nhận JSON xác nhận xử lý.
+7 UC, Khách hàng và Nhân viên; giỏ hàng một UC, Đặt hàng ba extend, Hủy đơn độc lập.
 
-![Thanh toán — Activity](diagrams/thanh-toan/02-activity.svg)
+![UC Order](diagrams/dat-hang/01-use-case.svg)
 
-**Hình TT-2.** Thanh toán — Activity, đối chiếu thành phần và hành vi trong code.
+[SVG](diagrams/dat-hang/01-use-case.svg) · [PNG](diagrams/dat-hang/01-use-case.png) · [PUML](diagrams/dat-hang/01-use-case.puml)
 
-[SVG](diagrams/thanh-toan/02-activity.svg) · [PNG](diagrams/thanh-toan/02-activity.png) · [PlantUML](diagrams/thanh-toan/02-activity.puml)
+### Activity đặt hàng
 
-### Sequence
+Địa chỉ mặc định/đổi địa chỉ, voucher/điểm, preview, tạo đơn và chuyển sang thanh toán.
 
-Sequence chỉ rõ PaymentController, PaymentServiceImpl, WebhookController, Redis, Order, các repository, MariaDB, VNPay, CDC, Kafka và PaymentScheduler. Gọi Order/QueryDR ở ngoài transaction Payment; callback lưu Payment/log/Outbox trong transaction. Các ref mô tả lượt cũ, scheduler, consumer và worker hoàn tiền.
+![Activity đặt hàng](diagrams/dat-hang/02-activity.svg)
 
-![Thanh toán — Sequence](diagrams/thanh-toan/03-sequence.svg)
+[SVG](diagrams/dat-hang/02-activity.svg) · [PNG](diagrams/dat-hang/02-activity.png) · [PUML](diagrams/dat-hang/02-activity.puml)
 
-**Hình TT-3.** Thanh toán — Sequence, đối chiếu thành phần và hành vi trong code.
+### Sequence đặt hàng
 
-[SVG](diagrams/thanh-toan/03-sequence.svg) · [PNG](diagrams/thanh-toan/03-sequence.png) · [PlantUML](diagrams/thanh-toan/03-sequence.puml)
+Giữ chi tiết controller/service, Redis, gRPC/Feign, JPA, TX1/TX2 và bù trừ.
 
-### Trạng thái
+![Sequence đặt hàng](diagrams/dat-hang/03-sequence.svg)
 
-State theo Payment.status với đủ bảy trạng thái được ghi trong service, bao gồm PARTIALLY_REFUNDED và REFUNDED. Chú thích phân biệt Refund PENDING/PENDING_MANUAL với Payment REFUND_PENDING; COD vẫn PENDING cho tới sự kiện giao thành công.
+[SVG](diagrams/dat-hang/03-sequence.svg) · [PNG](diagrams/dat-hang/03-sequence.png) · [PUML](diagrams/dat-hang/03-sequence.puml)
 
-![Thanh toán — Trạng thái](diagrams/thanh-toan/04-state.svg)
+### Trạng thái Order
 
-**Hình TT-4.** Thanh toán — Trạng thái, đối chiếu thành phần và hành vi trong code.
+Tạo đơn/hủy đơn; cạnh và ô giao vận là ngữ cảnh dữ liệu, không thêm UC vào bản chốt.
 
-[SVG](diagrams/thanh-toan/04-state.svg) · [PNG](diagrams/thanh-toan/04-state.png) · [PlantUML](diagrams/thanh-toan/04-state.puml)
+![Trạng thái Order](diagrams/dat-hang/04-state.svg)
 
-## Lưu ý khi thuyết minh
+[SVG](diagrams/dat-hang/04-state.svg) · [PNG](diagrams/dat-hang/04-state.png) · [PUML](diagrams/dat-hang/04-state.puml)
 
-Tạo đơn và khởi tạo thanh toán là hai API riêng. Order CONFIRMED có thể là đã chọn COD trong khi Payment vẫn PENDING. Callback trả RspCode=00 chỉ xác nhận đã xử lý webhook; kết quả thu tiền phải đọc từ Payment. Lượt VNPay thất bại/hết hạn chưa tự hủy Order. Hủy sau giao vận đi qua RETURNING rồi RETURNED trước khi hoàn kho/tiền qua cancellation event.
+### Activity giỏ hàng
 
-Các transaction chỉ cục bộ trong từng service. Outbox/CDC và consumer không bảo đảm thứ tự so với HTTP response. Xem bảng đối chiếu để biết điều kiện của từng nhánh, phần được rút gọn và giới hạn kiểm chứng.
+Xem, thêm, sửa số lượng, xóa mục/xóa toàn bộ là các luồng của một UC.
+
+![Activity giỏ hàng](diagrams/dat-hang/05-activity-gio-hang.svg)
+
+[SVG](diagrams/dat-hang/05-activity-gio-hang.svg) · [PNG](diagrams/dat-hang/05-activity-gio-hang.png) · [PUML](diagrams/dat-hang/05-activity-gio-hang.puml)
+
+### Sequence giỏ hàng
+
+Các request độc lập, kiểm tra tồn, Redis và sự kiện hành vi; chưa giữ tồn.
+
+![Sequence giỏ hàng](diagrams/dat-hang/06-sequence-gio-hang.svg)
+
+[SVG](diagrams/dat-hang/06-sequence-gio-hang.svg) · [PNG](diagrams/dat-hang/06-sequence-gio-hang.png) · [PUML](diagrams/dat-hang/06-sequence-gio-hang.puml)
+
+### Activity hủy đơn
+
+Khách tự hủy hoặc Nhân viên hủy thay; SHIPPED sang RETURNING, không có bước duyệt.
+
+![Activity hủy đơn](diagrams/dat-hang/07-activity-huy-don.svg)
+
+[SVG](diagrams/dat-hang/07-activity-huy-don.svg) · [PNG](diagrams/dat-hang/07-activity-huy-don.png) · [PUML](diagrams/dat-hang/07-activity-huy-don.puml)
+
+### Sequence hủy đơn
+
+Kiểm tra lý do/quyền/trạng thái, khóa Order, Outbox, trả voucher/điểm và HTTP response.
+
+![Sequence hủy đơn](diagrams/dat-hang/08-sequence-huy-don.svg)
+
+[SVG](diagrams/dat-hang/08-sequence-huy-don.svg) · [PNG](diagrams/dat-hang/08-sequence-huy-don.png) · [PUML](diagrams/dat-hang/08-sequence-huy-don.puml)
+
+## Thanh toán
+
+### UC Payment
+
+4 UC: thanh toán, chọn phương thức, xem kết quả, tra cứu giao dịch; hai actor đã chốt.
+
+![UC Payment](diagrams/thanh-toan/01-use-case.svg)
+
+[SVG](diagrams/thanh-toan/01-use-case.svg) · [PNG](diagrams/thanh-toan/01-use-case.png) · [PUML](diagrams/thanh-toan/01-use-case.puml)
+
+### Activity thanh toán
+
+Chọn/giữ phương thức, FE tự khởi tạo, COD/VNPay, callback và xem kết quả từ server.
+
+![Activity thanh toán](diagrams/thanh-toan/02-activity.svg)
+
+[SVG](diagrams/thanh-toan/02-activity.svg) · [PNG](diagrams/thanh-toan/02-activity.png) · [PUML](diagrams/thanh-toan/02-activity.puml)
+
+### Sequence thanh toán
+
+Khởi tạo/retry, QueryDR, callback trùng/cũ/muộn, kết quả chính thức và các event.
+
+![Sequence thanh toán](diagrams/thanh-toan/03-sequence.svg)
+
+[SVG](diagrams/thanh-toan/03-sequence.svg) · [PNG](diagrams/thanh-toan/03-sequence.png) · [PUML](diagrams/thanh-toan/03-sequence.puml)
+
+### Trạng thái Payment
+
+Phần vòng đời theo UC hiện hành: thanh toán, hủy lượt, hoàn tự động; state đầy đủ ở bổ trợ.
+
+![Trạng thái Payment](diagrams/thanh-toan/04-state.svg)
+
+[SVG](diagrams/thanh-toan/04-state.svg) · [PNG](diagrams/thanh-toan/04-state.png) · [PUML](diagrams/thanh-toan/04-state.puml)
+
+### Activity xử lý tiền sau hủy
+
+Luồng nội bộ sau OrderCancelledEvent; không tạo UC hoàn tiền hoặc yêu cầu STAFF duyệt.
+
+![Activity xử lý tiền sau hủy](diagrams/thanh-toan/05-activity-hoan-tien.svg)
+
+[SVG](diagrams/thanh-toan/05-activity-hoan-tien.svg) · [PNG](diagrams/thanh-toan/05-activity-hoan-tien.png) · [PUML](diagrams/thanh-toan/05-activity-hoan-tien.puml)
+
+### Sequence xử lý tiền sau hủy
+
+Consumer tạo khoản chờ; worker gọi VNPay ngoài transaction, khóa/ghi kết quả và Outbox.
+
+![Sequence xử lý tiền sau hủy](diagrams/thanh-toan/06-sequence-hoan-tien.svg)
+
+[SVG](diagrams/thanh-toan/06-sequence-hoan-tien.svg) · [PNG](diagrams/thanh-toan/06-sequence-hoan-tien.png) · [PUML](diagrams/thanh-toan/06-sequence-hoan-tien.puml)
+
+### Sequence xem kết quả / tra cứu
+
+Khách đọc status; Nhân viên tải danh sách, lọc tại FE và mở modal từ dữ liệu đã có.
+
+![Sequence xem kết quả / tra cứu](diagrams/thanh-toan/07-sequence-tra-cuu.svg)
+
+[SVG](diagrams/thanh-toan/07-sequence-tra-cuu.svg) · [PNG](diagrams/thanh-toan/07-sequence-tra-cuu.png) · [PUML](diagrams/thanh-toan/07-sequence-tra-cuu.puml)
+
+### Activity xem kết quả / tra cứu
+
+Hai actor truy cập theo quyền; không bắt buộc hủy hoặc hoàn sau khi xem kết quả.
+
+![Activity xem kết quả / tra cứu](diagrams/thanh-toan/08-activity-tra-cuu.svg)
+
+[SVG](diagrams/thanh-toan/08-activity-tra-cuu.svg) · [PNG](diagrams/thanh-toan/08-activity-tra-cuu.png) · [PUML](diagrams/thanh-toan/08-activity-tra-cuu.puml)
+
+## Bổ trợ ngoài phạm vi UC hiện hành
+
+### Toàn bộ Payment.status
+
+Bản mở rộng giữ PARTIALLY_REFUNDED và các nhánh API refund riêng.
+
+![Toàn bộ Payment.status](diagrams/bo-tro/thanh-toan/04-state-toan-bo.svg)
+
+[SVG](diagrams/bo-tro/thanh-toan/04-state-toan-bo.svg) · [PNG](diagrams/bo-tro/thanh-toan/04-state-toan-bo.png) · [PUML](diagrams/bo-tro/thanh-toan/04-state-toan-bo.puml)
+
+### Activity hoàn tiền ADMIN — bổ trợ
+
+Giữ chức năng ADMIN hoàn trực tiếp và các tình huống ngoài UC đã chốt.
+
+![Activity hoàn tiền ADMIN — bổ trợ](diagrams/bo-tro/thanh-toan/05-activity-hoan-tien-admin.svg)
+
+[SVG](diagrams/bo-tro/thanh-toan/05-activity-hoan-tien-admin.svg) · [PNG](diagrams/bo-tro/thanh-toan/05-activity-hoan-tien-admin.png) · [PUML](diagrams/bo-tro/thanh-toan/05-activity-hoan-tien-admin.puml)
+
+### Sequence hoàn tiền ADMIN — bổ trợ
+
+Nhánh API ADMIN, recheck sau khi gọi cổng, khoản đối soát và worker.
+
+![Sequence hoàn tiền ADMIN — bổ trợ](diagrams/bo-tro/thanh-toan/06-sequence-hoan-tien-admin.svg)
+
+[SVG](diagrams/bo-tro/thanh-toan/06-sequence-hoan-tien-admin.svg) · [PNG](diagrams/bo-tro/thanh-toan/06-sequence-hoan-tien-admin.png) · [PUML](diagrams/bo-tro/thanh-toan/06-sequence-hoan-tien-admin.puml)
+
+## Giới hạn cần giữ
+
+Activity nhóm theo trách nhiệm để dễ đọc; sequence giữ lớp/hàm, transaction và các ref rút gọn. Một lần hủy do một actor khởi xướng, không phải Khách hàng → Nhân viên duyệt. State là dữ liệu của Order/Payment, không phải thứ tự bắt buộc giữa các UC.
+
+Chưa thanh toán thì hủy không tạo khoản hoàn; đang giao thì chờ nhận hàng hoàn. Refund.status khác Payment.status. COD chỉ ghi nhận hoàn ngoài hệ thống; không chuyển tiền qua cổng. API ADMIN refund riêng không tự hủy Order; FE hiện chỉ có nút refund cho VNPay thành công và gửi tổng tiền hiển thị.

@@ -1,0 +1,223 @@
+@startuml
+' Biểu đồ Lớp Thiết kế Chi tiết — Module Thiết lập Chiến dịch Khuyến mãi Tự động
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 5 & Mục 9.3 — đồng bộ HÌNH ẢNH 10)
+
+hide circle
+hide empty methods
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 9
+skinparam defaultFontStyle bold
+skinparam ArrowColor #000000
+skinparam ArrowThickness 2
+skinparam classBackgroundColor #7ACFF5
+skinparam classBorderColor #000000
+skinparam classBorderThickness 2
+skinparam classFontStyle bold
+skinparam classFontSize 10
+skinparam classAttributeFontSize 9
+skinparam classAttributeFontStyle normal
+skinparam nodesep 20
+skinparam ranksep 26
+
+<style>
+classDiagram {
+  LineColor #000000
+  LineThickness 2
+  arrow {
+    LineColor #000000
+    LineThickness 2
+  }
+  class {
+    LineColor #000000
+    LineThickness 2
+    BackgroundColor #7ACFF5
+    FontColor #000000
+  }
+}
+</style>
+
+' ==================== TẦNG 1: TÁC NHÂN & GIAO DIỆN ====================
+class Member {
+  - id : Long
+  - username : String
+  - fullName : String
+  - email : String
+  - phoneNumber : String
+  - active : Boolean
+  + login(u : String, p : String) : boolean
+}
+
+class Staff {
+  - role : String
+  - department : String
+  + manageCampaigns() : void
+  + deployCampaign() : void
+}
+
+class CampaignsList {
+  - campaigns : List<CampaignDto>
+  - loading : Boolean
+  - staff : Staff
+  + onOpenNewCampaign() : void
+  + onToggleActive(id : Long, active : boolean) : void
+}
+
+class CampaignsTab {
+  - view : String
+  - editingId : Long
+  - validating : Boolean
+  - validationResult : ValidationResultDto
+  - wfNodes : List<WorkflowNode>
+  - wfEdges : List<WorkflowEdge>
+  - btnValidate : submit
+  - btnDeploy : submit
+  + validateWorkflow() : void
+  + openDeployModal() : void
+  + submitDeploy(e : FormEvent) : void
+}
+
+class DeployModal {
+  - txtName : input
+  - dtpStartDate : datetime
+  - dtpEndDate : datetime
+  - dateRangeInvalid : Boolean
+  - btnSubmit : submit
+  + handleSubmit(e : FormEvent) : void
+}
+
+' ==================== TẦNG 2: DỊCH VỤ & ĐIỀU KHIỂN ====================
+class CampaignServiceImpl {
+  - campaignRepository : CampaignRepository
+  - voucherRepository : IssuedVoucherRepository
+  - validatorService : WorkflowValidatorService
+  - compilerService : BpmnCompilerService
+  - repositoryService : RepositoryService
+  - runtimeService : RuntimeService
+  + validateWorkflow(graph : WorkflowGraphDto) : ValidationResultDto
+  + createCampaign(dto : CampaignDto) : CampaignDto
+  + updateCampaign(id : Long, dto : CampaignDto) : CampaignDto
+  + toggleCampaignActive(id : Long, active : boolean) : CampaignDto
+  - syncCamundaSuspension(key : String, active : boolean) : void
+}
+
+class CampaignController {
+  - campaignService : CampaignService
+  + validateWorkflow(graph : WorkflowGraphDto) : ApiResponse
+  + createCampaign(dto : CampaignDto) : ApiResponse
+  + getAllCampaigns() : ApiResponse
+  + toggleCampaignActive(id : Long, active : boolean) : ApiResponse
+}
+
+class VoucherIssuanceServiceImpl {
+  - voucherRepository : IssuedVoucherRepository
+  - budgetService : CampaignBudgetService
+  + issuePercent(userId : Long, campId : Long, key : String) : IssueVoucherResult
+  + issueFixed(userId : Long, campId : Long, key : String) : IssueVoucherResult
+  + issueFreeship(userId : Long, campId : Long, key : String) : IssueVoucherResult
+  - generateUniqueCode(prefix : String) : String
+}
+
+class IdempotencyGuardService {
+  - repository : ExecutedActionRepository
+  + alreadyExecuted(idempotencyKey : String) : boolean
+  + markExecuted(idempotencyKey : String, actionType : String) : void
+}
+
+' ==================== TẦNG 3: TRUY XUẤT DỮ LIỆU ====================
+class CampaignRepository {
+  + save(c : Campaign) : Campaign
+  + findByIdForUpdate(id : Long) : Optional<Campaign>
+  + existsByBpmnProcessDefinitionKey(key : String) : boolean
+  + findByActiveTrueAndTriggerTypeAndStartDateBeforeAndEndDateAfter(type : String, n1 : LocalDateTime, n2 : LocalDateTime) : List<Campaign>
+}
+
+class IssuedVoucherRepository {
+  + save(v : IssuedVoucher) : IssuedVoucher
+  + findByIdempotencyKey(key : String) : Optional<IssuedVoucher>
+  + findByCode(code : String) : Optional<IssuedVoucher>
+  + countByCampaignIdAndStatus(id : Long, st : VoucherStatus) : long
+}
+
+class ExecutedActionRepository {
+  + save(a : ExecutedAction) : ExecutedAction
+  + existsByIdempotencyKey(key : String) : boolean
+}
+
+' ==================== TẦNG 4: THỰC THỂ DỮ LIỆU ====================
+class Campaign {
+  - id : Long
+  - name : String
+  - totalBudget : BigDecimal
+  - remainingBudget : BigDecimal
+  - startDate : LocalDateTime
+  - endDate : LocalDateTime
+  - bpmnProcessDefinitionKey : String
+  - workflowJson : String
+  - bpmnXml : String
+  - triggerType : String
+  - active : Boolean
+}
+
+class IssuedVoucher {
+  - id : Long
+  - code : String
+  - userId : Long
+  - campaignId : Long
+  - voucherType : VoucherType
+  - status : VoucherStatus
+  - discountPercent : BigDecimal
+  - maxDiscountAmount : BigDecimal
+  - discountAmount : BigDecimal
+  - minOrderValue : BigDecimal
+  - maxShippingDiscount : BigDecimal
+  - restrictedCategoryIds : String
+  - restrictedProductIds : String
+  - expiresAt : LocalDateTime
+  - usedAt : LocalDateTime
+  - usedOrderId : Long
+  - idempotencyKey : String
+}
+
+class ExecutedAction {
+  - id : Long
+  - idempotencyKey : String
+  - actionType : String
+}
+
+' ==================== LIÊN KẾT GIỮA CÁC TẦNG (CHỈ NÉT LIỀN TRƠN --) ====================
+Staff -down-|> Member
+Staff -right- CampaignsList
+CampaignsList -right- CampaignsTab
+CampaignsTab -right- DeployModal
+
+Member -[hidden]right- CampaignController
+
+CampaignsTab -down- CampaignController
+DeployModal -down- CampaignController
+
+CampaignController -right- CampaignServiceImpl
+CampaignServiceImpl -right- VoucherIssuanceServiceImpl
+VoucherIssuanceServiceImpl -right- IdempotencyGuardService
+
+CampaignServiceImpl -down- CampaignRepository
+CampaignServiceImpl -down- IssuedVoucherRepository
+VoucherIssuanceServiceImpl -down- IssuedVoucherRepository
+IdempotencyGuardService -down- ExecutedActionRepository
+
+CampaignRepository -[hidden]right- IssuedVoucherRepository
+IssuedVoucherRepository -[hidden]right- ExecutedActionRepository
+
+CampaignRepository -down- Campaign
+IssuedVoucherRepository -down- IssuedVoucher
+ExecutedActionRepository -down- ExecutedAction
+
+' ==================== QUAN HỆ GIỮA CÁC THỰC THỂ ====================
+Campaign o-right- IssuedVoucher
+IssuedVoucher -right- ExecutedAction
+
+@enduml

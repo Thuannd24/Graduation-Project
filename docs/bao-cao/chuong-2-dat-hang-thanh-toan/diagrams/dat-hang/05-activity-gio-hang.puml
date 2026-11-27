@@ -1,0 +1,85 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+!pragma useVerticalIf on
+skinparam wrapWidth 230
+title UC QUẢN LÝ GIỎ HÀNG — ACTIVITY\nCác thao tác độc lập trong một UC tổng
+caption Các thao tác giỏ chuẩn bị cho checkout; giỏ có sản phẩm là tiền điều kiện.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Khách hàng|
+start
+:Yêu cầu xem / thêm / sửa số lượng / xóa;
+|Order: CartController / CartServiceImpl|
+:Nhận request; kiểm tra DTO / tham số\nở thao tác tương ứng;
+if (Xem giỏ?) then (có)
+  :getCart(): đọc Redis, lấy giá / thông tin\nsản phẩm hiện tại bằng ProductGrpcClient;
+else (thay đổi)
+  if (Xóa toàn bộ?) then (có)
+    :clearCart(): xóa key Redis;
+  elseif (Xóa một sản phẩm?) then (có)
+    :removeItemFromCart(): xóa field Redis\ntheo productId và variantId;
+  elseif (Thêm sản phẩm?) then (có)
+    :Đọc mục hiện có, tính số lượng cộng dồn;\nkiểm tra giới hạn, active và validateStock();
+    :Nếu không lỗi: ghi mục giỏ vào Redis, TTL 30 ngày;
+  else (đổi số lượng)
+    :Đọc mục giỏ hiện có; nếu tìm thấy:\nkiểm tra số lượng / tồn, ghi Redis, TTL 30 ngày;
+    note right
+      HTTP PUT yêu cầu quantity >= 1.
+      Xóa mục dùng DELETE, không gửi quantity=0.
+    end note
+  endif
+  note right
+    Lỗi tại bước nào thì dừng ở bước đó và trả lỗi.
+    Kiểm tra tồn không trừ / giữ tồn.
+    Fallback dịch vụ ngoài: xem 06-sequence-gio-hang.
+  end note
+  if (Thao tác hoàn tất?) then (không)
+    |Khách hàng|
+    :Nhận thông báo lỗi;
+    stop
+  endif
+  |Order: CartController / CartServiceImpl|
+  :Thao tác có thay đổi gửi hành vi tương ứng\nqua CartEventProducer; không chờ Kafka ack;
+  if (Xóa toàn bộ giỏ?) then (có)
+    :Trả thành công, data=null;
+    |Khách hàng|
+    :Giao diện hiển thị giỏ trống;
+    stop
+  endif
+  |Order: CartController / CartServiceImpl|
+  :getCart(): đọc Redis, lấy giá / thông tin\nsản phẩm hiện tại bằng ProductGrpcClient;
+endif
+:Dựng và trả CartResponse;
+|Khách hàng|
+:Xem giỏ cập nhật hoặc tiếp tục mua hàng;
+note right
+  Đây là các luồng trong một UC Quản lý giỏ hàng đã chốt.
+  Không bắt buộc thực hiện cả 5 thao tác trong một lần.
+  Checkout yêu cầu giỏ có sản phẩm, không include
+  toàn bộ UC Quản lý giỏ hàng.
+end note
+stop
+@enduml

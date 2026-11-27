@@ -1,0 +1,238 @@
+@startuml
+' Sơ đồ tuần tự thiết kế chi tiết — Quy trình Đặt hàng và Thanh toán trực tuyến VNPay (Happy Path)
+' Nhóm đối tượng theo đúng chuẩn phân tầng BCE: Actor -> Boundary -> Control -> Entity (giống Hình ảnh 26)
+
+<style>
+sequenceDiagram {
+  actor {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  boundary {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  control {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  entity {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  lifeLine {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+  }
+}
+</style>
+
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 10
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.0
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+
+skinparam ActorBackgroundColor #7ACFF5
+skinparam ActorBorderColor #000000
+skinparam BoundaryBackgroundColor #7ACFF5
+skinparam BoundaryBorderColor #000000
+skinparam ControlBackgroundColor #7ACFF5
+skinparam ControlBorderColor #000000
+skinparam EntityBackgroundColor #7ACFF5
+skinparam EntityBorderColor #000000
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #7ACFF5
+skinparam sequenceMessageAlign center
+
+hide footbox
+autonumber "<b>0:"
+
+title Sơ đồ tuần tự đặt hàng và thanh toán trực tuyến (VNPay)
+
+' Nhóm 1: Actor
+actor "Customer" as Cust
+
+' Nhóm 2: Boundaries (Views / External Gateway)
+boundary "CheckoutPage\nView" as View
+boundary "VNPay\nGateway" as VNPay
+
+' Nhóm 3: Controls (Controllers -> Services -> Helpers/Consumers -> Repositories)
+control "Order\nController" as OrderCtrl
+control "Payment\nController" as PayCtrl
+control "Webhook\nController" as HookCtrl
+control "OrderService\nImpl" as OrderSvc
+control "PaymentService\nImpl" as PaySvc
+control "RedisLua\nScripts" as Redis
+control "PaymentKafka\nConsumer" as Consumer
+control "Order\nRepository" as OrderRepo
+control "Payment\nRepository" as PayRepo
+
+' Nhóm 4: Entities (Tất cả Entity đặt bên phải ngoài cùng)
+entity "Order" as OrderEnt
+entity "OrderItem" as ItemEnt
+entity "Outbox\nEvent" as OutboxEnt
+entity "Payment" as PayEnt
+
+Cust -> View : selectItemsAndVnPay()
+activate Cust #7ACFF5
+activate View #7ACFF5
+
+View -> View : validateFormAndGenIdempotencyKey()
+View -> OrderCtrl : checkout(dto, idempotencyKey)
+activate OrderCtrl #7ACFF5
+
+OrderCtrl -> OrderSvc : createOrder(userId, dto, key)
+activate OrderSvc #7ACFF5
+
+OrderSvc -> Redis : acquireCheckoutLock(userId, key)
+activate Redis #7ACFF5
+Redis --> OrderSvc : return lockAcquired
+deactivate Redis
+
+OrderSvc -> OrderSvc : validateCheckoutRules(dto)
+OrderSvc -> Redis : eval(stockDecrementScript, sku, qty)
+activate Redis #7ACFF5
+Redis --> OrderSvc : return remainingStock
+deactivate Redis
+
+OrderSvc -> OrderEnt : Order(dto, PENDING)
+activate OrderEnt #7ACFF5
+OrderEnt --> OrderSvc : return
+deactivate OrderEnt
+
+OrderSvc -> ItemEnt : OrderItem(cartItem)
+activate ItemEnt #7ACFF5
+ItemEnt --> OrderSvc : return
+deactivate ItemEnt
+
+OrderSvc -> OrderRepo : save(order)
+activate OrderRepo #7ACFF5
+OrderRepo --> OrderSvc : return savedOrder
+deactivate OrderRepo
+
+OrderSvc -> OrderSvc : applyCouponAndPoints(order)
+
+OrderSvc -> OutboxEnt : OutboxEvent(OrderCreatedEvent)
+activate OutboxEnt #7ACFF5
+OutboxEnt --> OrderSvc : return
+deactivate OutboxEnt
+
+OrderSvc -> OrderRepo : saveOutboxEvent(outboxEvent)
+activate OrderRepo #7ACFF5
+OrderRepo --> OrderSvc : return
+deactivate OrderRepo
+
+OrderSvc --> OrderCtrl : return OrderResponse(orderId)
+deactivate OrderSvc
+
+OrderCtrl --> View : return HTTP 200 OK(orderId)
+deactivate OrderCtrl
+
+View -> PayCtrl : initiatePayment(orderId, VNPAY)
+activate PayCtrl #7ACFF5
+
+PayCtrl -> PaySvc : initiatePayment(orderId, VNPAY)
+activate PaySvc #7ACFF5
+
+PaySvc -> OrderSvc : fetchOrderSummary(orderId)
+activate OrderSvc #7ACFF5
+OrderSvc --> PaySvc : return OrderSummaryDto
+deactivate OrderSvc
+
+PaySvc -> PaySvc : guardInFlightVnPayAttempt(orderId)
+
+PaySvc -> PayEnt : Payment(orderId, PENDING)
+activate PayEnt #7ACFF5
+PayEnt --> PaySvc : return
+deactivate PayEnt
+
+PaySvc -> PayRepo : save(payment)
+activate PayRepo #7ACFF5
+PayRepo --> PaySvc : return savedPayment
+deactivate PayRepo
+
+PaySvc -> PaySvc : buildVnPayUrl(payment)
+PaySvc --> PayCtrl : return paymentUrl
+deactivate PaySvc
+
+PayCtrl --> View : return HTTP 200 OK(paymentUrl)
+deactivate PayCtrl
+
+View -> VNPay : redirect(paymentUrl)
+activate VNPay #7ACFF5
+VNPay --> Cust : displayPaymentScreen()
+
+Cust -> VNPay : submitCardAndOtp()
+VNPay -> HookCtrl : vnpayCallback(params, secureHash)
+activate HookCtrl #7ACFF5
+
+HookCtrl -> PaySvc : verifyVnPayCallback(params)
+activate PaySvc #7ACFF5
+
+PaySvc -> PaySvc : validateChecksumAndAmount(params)
+
+PaySvc -> PayRepo : findByTxnRefWithLock(txnRef)
+activate PayRepo #7ACFF5
+PayRepo --> PaySvc : return payment
+deactivate PayRepo
+
+PaySvc -> PayEnt : setStatus(SUCCESS)
+activate PayEnt #7ACFF5
+PayEnt --> PaySvc : return
+deactivate PayEnt
+
+PaySvc -> PayRepo : save(payment)
+activate PayRepo #7ACFF5
+PayRepo --> PaySvc : return
+deactivate PayRepo
+
+PaySvc -> OutboxEnt : OutboxEvent(PaymentSuccessEvent)
+activate OutboxEnt #7ACFF5
+OutboxEnt --> PaySvc : return
+deactivate OutboxEnt
+
+PaySvc -> Consumer : consumePaymentSuccess(event)
+activate Consumer #7ACFF5
+Consumer -> OrderSvc : updateOrderStatus(orderId, CONFIRMED)
+activate OrderSvc #7ACFF5
+OrderSvc -> OrderRepo : findById(orderId)
+activate OrderRepo #7ACFF5
+OrderRepo --> OrderSvc : return order
+deactivate OrderRepo
+OrderSvc -> OrderEnt : setStatus(CONFIRMED)
+activate OrderEnt #7ACFF5
+OrderEnt --> OrderSvc : return
+deactivate OrderEnt
+OrderSvc -> OrderRepo : save(order)
+activate OrderRepo #7ACFF5
+OrderRepo --> OrderSvc : return
+deactivate OrderRepo
+OrderSvc --> Consumer : return
+deactivate OrderSvc
+deactivate Consumer
+
+PaySvc --> HookCtrl : return {RspCode: "00"}
+deactivate PaySvc
+
+HookCtrl --> VNPay : return HTTP 200 OK
+deactivate HookCtrl
+
+VNPay -> View : redirect(vnp_ReturnUrl)
+deactivate VNPay
+View --> Cust : displayOrderSuccess()
+
+deactivate View
+deactivate Cust
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

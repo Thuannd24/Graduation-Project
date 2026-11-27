@@ -1,5 +1,5 @@
 @startuml
-' Doi chieu source local ngay 06/11/2026; xem diagrams/DOI_CHIEU_2026-11-06.md.
+' UC chot va source local doi chieu ngay 24/11/2026.
 skinparam backgroundColor white
 skinparam defaultFontName Arial
 skinparam defaultFontSize 14
@@ -9,11 +9,11 @@ skinparam ArrowThickness 1
 skinparam defaultTextAlignment center
 skinparam NoteBackgroundColor #FFFBEB
 skinparam NoteBorderColor #D6B669
-skinparam actorBackgroundColor #BDE6F8
+skinparam actorBackgroundColor #7DCFF0
 skinparam actorBorderColor #365A73
 skinparam usecaseBackgroundColor #BDE6F8
 skinparam usecaseBorderColor #365A73
-skinparam rectangleBackgroundColor #EFF6FF
+skinparam rectangleBackgroundColor #BDE6F8
 skinparam rectangleBorderColor #365A73
 skinparam stateBackgroundColor #BDE6F8
 skinparam stateBorderColor #365A73
@@ -26,193 +26,85 @@ skinparam swimlaneTitleFontStyle bold
 skinparam swimlaneBorderColor #94A3B8
 
 !pragma useVerticalIf on
-title THANH TOÁN — ACTIVITY VNPay / COD\nKhởi tạo, callback và đọc kết quả; tác vụ nền được chú thích riêng
-|Khách hàng / FE|
+skinparam wrapWidth 230
+title UC THANH TOÁN ĐƠN HÀNG — ACTIVITY COD / VNPAY\nChọn phương thức và xử lý theo từng luồng
+caption Sau khi có Order: initiate, COD/VNPay, callback và xem kết quả.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Khách hàng|
 start
-:Chọn COD hoặc VNPAY cho đơn đã có;\ninitiatePayment() hoặc retryPayment();
-|PaymentController / PaymentServiceImpl|
-:Lấy userId/email từ JWT, IP từ request;\nchuẩn hóa và kiểm tra phương thức hỗ trợ;
-if (Phương thức hợp lệ?) then (không)
-  :HTTP 400;
-  stop
-endif
-|Redis|
-:SET NX payment:initiate:lock:{orderId}\nUUID, TTL 15 giây;
-if (Lấy được khóa?) then (không)
-  |PaymentController / PaymentServiceImpl|
-  :HTTP 409 — đang khởi tạo;
-  stop
-endif
-|order-service|
-:GET /api/internal/orders/{orderId}/summary\nqua RestTemplate, ngoài transaction Payment;
-|PaymentController / PaymentServiceImpl|
-:Kiểm tra chủ đơn, PENDING/AWAITING_PAYMENT,\npaymentDeadline; lấy finalAmount từ server;\nCOD phải trong hạn mức cấu hình;
-if (Đủ điều kiện?) then (không)
-  :Trả lỗi; finally giải phóng khóa Redis nếu còn sở hữu;
-  stop
-endif
-|MariaDB / JPA|
-:PaymentRepository.findByOrderId(orderId);
-|PaymentController / PaymentServiceImpl|
-:Nếu có Payment: rejectIfAlreadySettled(existingPayment);
-if (Payment đã SUCCESS hoặc thuộc nhóm hoàn tiền?) then (có)
-  :HTTP 409; finally giải phóng khóa;
-  stop
-endif
-if (Lượt cũ VNPAY PENDING và chưa quá hạn lượt?) then (có)
-  |VNPay|
-  :QueryDR — standardRestTemplate,\nngoài transaction Payment;
-  |PaymentController / PaymentServiceImpl|
-  if (QueryDR = 00?) then (có)
-    |MariaDB / JPA|
-    :Transaction: khóa theo txnRef;\nnếu vẫn PENDING, ghi SUCCESS + PaymentSuccessEvent;
-    |PaymentController / PaymentServiceImpl|
-    :HTTP 409 — đã thanh toán;\nfinally giải phóng khóa;
+:Giữ COD mặc định hoặc chọn VNPay;\nxác nhận đặt hàng, hoặc thanh toán lại\ntrên đơn đã có khi server cho phép;
+|CheckoutPage / OrderDetailPage|
+if (Checkout lần đầu?) then (có)
+  :Gọi tạo đơn (dat-hang/02-activity);
+  if (Tạo đơn thành công?) then (không)
+    :Hiển thị lỗi đặt hàng;
     stop
-  elseif (QueryDR = null?) then (có)
-    :HTTP 409 — kết quả chưa rõ, chờ thêm;\nfinally giải phóng khóa;
-    stop
-  else (kết quả khác)
-    :Cho phép tiếp tục theo guard hiện tại;
   endif
+  :Tự gọi initiatePayment(orderId, paymentMethod);
+else (thử lại)
+  :Gọi retryPayment(orderId, paymentMethod);
 endif
-|MariaDB / JPA|
-:TransactionTemplate:\nfindByOrderIdWithLock(); kiểm tra settled lần nữa;
-if (Bản ghi vẫn cho phép khởi tạo?) then (không)
-  |PaymentController / PaymentServiceImpl|
-  :Rollback; trả lỗi; finally giải phóng khóa;
+|Hệ thống Payment|
+:Xác thực người gọi, @Valid; chuẩn hóa COD / VNPAY;\nlấy khóa Redis khởi tạo theo orderId;
+:Đọc summary từ Order ngoài transaction;\nkiểm tra chủ đơn, PENDING/AWAITING_PAYMENT,\nhạn đơn và hạn mức COD; dùng finalAmount từ server;
+:Kiểm tra Payment đã thanh toán / hoàn tiền;\nQueryDR đối soát lượt VNPay đang chạy nếu cần;
+if (Đủ điều kiện tạo lượt?) then (không)
+  :Trả lỗi; giải phóng khóa nếu còn sở hữu;
+  |CheckoutPage / OrderDetailPage|
+  :Báo lỗi; đơn đã tạo vẫn tồn tại;\ncheckout mở chi tiết đơn để xem / thử lại;
   stop
 endif
-:save Payment(PENDING): tạo mới hoặc dùng lại;\nnhớ txnRef VNPay cũ; đổi txnRef, attemptAt;\nreset failureCode / gatewayResponse / gatewayTxnId;
-|PaymentController / PaymentServiceImpl|
-if (Phương thức COD?) then (có)
-  |MariaDB / JPA|
-  :Giữ PENDING; lưu Outbox PaymentCODConfirmedEvent;\ncommit cùng transaction khởi tạo;
-  |PaymentController / PaymentServiceImpl|
-  :Trả paymentId, txnRef, redirectUrl rỗng;\nfinally giải phóng khóa;
-  |Khách hàng / FE|
-  :Hiển thị kết quả chọn COD;
+|Hệ thống Payment|
+:Transaction ngắn: khóa Payment theo orderId;\nkiểm tra lại, tạo / dùng lại Payment(PENDING);\nlưu txnRef cũ nếu cần, txnRef mới và attemptAt;
+if (COD?) then (có)
+  :Lưu Outbox PaymentCODConfirmedEvent;\ncommit, giải phóng khóa; trả redirectUrl rỗng;
+  |CheckoutPage / OrderDetailPage|
+  :Hiển thị đặt hàng COD thành công;\nchưa thông báo đã thu tiền;
   note right
-    CDC → payment-events → order-service:
-    CONFIRMED nếu transition hợp lệ.
-    COD chỉ SUCCESS khi consumer xử lý OrderDeliveredEvent.
-    Sự kiện này không phát thêm PaymentSuccessEvent trong code.
+    Event sang Order có thể chuyển đơn CONFIRMED.
+    Payment vẫn PENDING; chỉ SUCCESS khi
+    OrderKafkaConsumer nhận OrderDeliveredEvent.
+    Khách có thể xem trạng thái ở chi tiết đơn.
   end note
   stop
-else (VNPAY)
-  :buildVnPayUrl(): amount × 100, HMAC-SHA512;\nexpireAt = min(now + thời hạn lượt, hạn đơn);
-  |MariaDB / JPA|
-  :Commit transaction khởi tạo;
-  |PaymentController / PaymentServiceImpl|
-  :Trả redirectUrl; finally đọc/xóa khóa nếu UUID khớp;
 endif
-|Khách hàng / FE|
-:window.location.href = redirectUrl;\nthao tác tại trang VNPay;
-|VNPay|
-:Xử lý giao dịch;\ngửi IPN hoặc đưa trình duyệt về callback;
-note right
-  Callback là request độc lập: có thể lặp, trễ hoặc không tới.
-  Scheduler quét mỗi 5 phút để đối soát lượt quá hạn.
-  Không giả định IPN và trình duyệt đến theo thứ tự cố định.
-end note
-|PaymentController / PaymentServiceImpl|
-:WebhookController.vnpayCallback();\nverifyVnPayCallback() — @Transactional;
-:Kiểm tra HMAC-SHA512 trên các trường vnp_ đã sắp xếp;
-if (Chữ ký hợp lệ?) then (không)
-  |MariaDB / JPA|
-  :WebhookLog(signatureValid=false, processed=false);
-  |PaymentController / PaymentServiceImpl|
-  :Kết quả xử lý RspCode = 97;
-else (có)
-  |MariaDB / JPA|
-  :findByTxnRefWithLock(txnRef);
-  if (Tìm được lượt hiện tại?) then (có)
-    |PaymentController / PaymentServiceImpl|
-    if (vnp_Amount = Payment.amount × 100?) then (không)
-      |MariaDB / JPA|
-      :WebhookLog(valid=true, processed=false);
-      |PaymentController / PaymentServiceImpl|
-      :RspCode = 04;
-    else (có)
-      :Ghi gatewayTxnId / gatewayResponse;
-      if (Payment.status = PENDING?) then (có)
-        if (vnp_ResponseCode = 00?) then (có)
-          |MariaDB / JPA|
-          :Payment=SUCCESS, paidAt;\nWebhookLog + Outbox PaymentSuccessEvent;
-        else (không)
-          |MariaDB / JPA|
-          :Payment=FAILED, failureCode;\nWebhookLog + Outbox PaymentFailedEvent\n(failureType=GATEWAY_DECLINED, retryable=true);
-        endif
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 00;
-      elseif (SUCCESS đến muộn cho FAILED / EXPIRED?) then (có)
-        |MariaDB / JPA|
-        :Payment=REFUND_PENDING, paidAt;\nRefund(PENDING) + WebhookLog;
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 00;
-      else (đã đóng, trường hợp khác)
-        |MariaDB / JPA|
-        :WebhookLog; không phát lại success event;
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 02;
-      endif
+|Hệ thống Payment|
+:Dựng URL VNPay có chữ ký và hạn thanh toán;\ncommit, giải phóng khóa, trả redirectUrl;
+|CheckoutPage / OrderDetailPage|
+:Điều hướng trình duyệt sang VNPay;
+|Khách hàng|
+:Thực hiện giao dịch tại VNPay\nhoặc rời / hủy trang;
+|Hệ thống Payment|
+if (Có callback / IPN từ VNPay tới hệ thống?) then (có)
+  :WebhookController nhận request độc lập;\nkiểm tra chữ ký, txnRef, amount và trạng thái Payment;
+  if (Hợp lệ cho lượt PENDING hiện tại?) then (có)
+    if (VNPay báo thành công?) then (có)
+      :SUCCESS + paidAt + WebhookLog\n+ Outbox PaymentSuccessEvent, cùng transaction;
+    else (không)
+      :FAILED + WebhookLog\n+ Outbox PaymentFailedEvent(GATEWAY_DECLINED);
     endif
-  else (không)
-    |MariaDB / JPA|
-    :findBySupersededTxnRefWithLock(txnRef);
-    if (Tìm được trong previousTxnRefs?) then (không)
-      :WebhookLog(valid=true, processed=false);
-      |PaymentController / PaymentServiceImpl|
-      :RspCode = 01;
-    else (có)
-      |PaymentController / PaymentServiceImpl|
-      if (vnp_ResponseCode khác 00?) then (có)
-        |MariaDB / JPA|
-        :WebhookLog; bỏ qua kết quả thất bại lượt cũ;
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 00;
-      elseif (Số tiền lượt cũ không khớp?) then (có)
-        |MariaDB / JPA|
-        :WebhookLog(valid=true, processed=false);
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 04;
-      else (thành công, đúng tiền)
-        |MariaDB / JPA|
-        if (Payment hiện tại PENDING?) then (có)
-          :Nhận txnRef cũ, method=VNPAY, SUCCESS;\nWebhookLog + Outbox PaymentSuccessEvent;\ncập nhật previousTxnRefs;
-        else (đã đóng)
-          :Giữ nguyên Payment.status, bỏ ref đã xử lý;\nRefund(PENDING_MANUAL) + WebhookLog;
-        endif
-        |PaymentController / PaymentServiceImpl|
-        :RspCode = 00;
-      endif
-    endif
+  else (sai / trùng / muộn / lượt cũ)
+    :Xử lý nhánh tương ứng trong 03-sequence;\nkhông mặc định coi callback là thanh toán thành công;
   endif
+  :IPN trả JSON cho VNPay; browser nhận redirect về FE;
+else (chưa có)
+  :Giữ trạng thái hiện tại; tác vụ nền QueryDR\ncó thể xác nhận thành công / hết hạn sau đó;
 endif
-|MariaDB / JPA|
-:Commit transaction callback;\nlỗi persistence/outbox → rollback và HTTP lỗi;
-|PaymentController / PaymentServiceImpl|
-if (Accept chứa text/html?) then (có)
-  |MariaDB / JPA|
-  :WebhookController tìm Payment theo txnRef hiện tại;
-  |PaymentController / PaymentServiceImpl|
-  :HTTP 302 tới /order/{id} nếu tìm được;\nkhông tìm được → /profile;
-  |Khách hàng / FE|
-  :OrderDetailPage gọi API status;\nkhông lấy kết quả chính thức từ query URL;
-  |PaymentController / PaymentServiceImpl|
-  :getPaymentStatus(): thử lấy order summary;\nđọc Payment; kiểm tra chủ đơn hoặc ADMIN/STAFF;
-  :Trả paymentStatus, result, canRetry, canSwitchToCod;
-  |Khách hàng / FE|
-  :Hiển thị kết quả và thao tác được phép;\npoll 2 giây, tối đa 5 lần chỉ khi\nresult=PENDING và !canRetry;
-else (IPN)
-  |VNPay|
-  :Nhận HTTP 200 JSON {RspCode, Message};
-endif
+|Khách hàng|
+:Mở / xem chi tiết đơn khi cần;
+|CheckoutPage / OrderDetailPage|
+:GET /payments/order/{orderId}/status;
+|Hệ thống Payment|
+:Kiểm tra chủ đơn hoặc ADMIN/STAFF;\ntrả kết quả thật, canRetry, canSwitchToCod;
+|CheckoutPage / OrderDetailPage|
+:Hiển thị kết quả từ server, gồm trạng thái hoàn tiền;\nkhông lấy query URL làm bằng chứng đã trả tiền;
+note right
+  Callback, event, scheduler là các tương tác độc lập,
+  không bắt buộc đến trước thao tác mở chi tiết đơn.
+  Retry quay về khởi tạo khi server cho phép.
+  VNPay thất bại / lượt hết hạn chưa tự hủy Order.
+  Thành phần / lời gọi VNPay: 03-sequence.
+  Hoàn tự động sau hủy: 05-activity-hoan-tien / 06-sequence-hoan-tien.
+  Xem kết quả / tra cứu của Nhân viên: 07-sequence-tra-cuu / 08-activity-tra-cuu.
+end note
 stop
-legend bottom
-  Mỗi transaction chỉ bao gồm DB của payment-service.
-  Event ghi vào Outbox → Debezium → Kafka; consumer chạy độc lập với HTTP.
-  GATEWAY_DECLINED / ATTEMPT_EXPIRED không tự hủy Order.
-  Refund worker và OrderCancelledEvent: xem state và thuyết minh đối chiếu.
-endlegend
 @enduml

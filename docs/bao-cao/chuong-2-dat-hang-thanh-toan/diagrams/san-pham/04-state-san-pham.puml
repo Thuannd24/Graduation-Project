@@ -1,0 +1,45 @@
+@startuml
+' Sơ đồ máy trạng thái (State Diagram) — Vòng đời Sản phẩm & Biến thể SKU (Mức nghiệp vụ)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 8 & 9.5)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 15
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam stateBackgroundColor #7DCFF0
+skinparam stateBorderColor #000000
+skinparam stateBorderThickness 1
+
+hide empty description
+
+title BIỂU ĐỒ TRẠNG THÁI — VÒNG ĐỜI SẢN PHẨM & BIẾN THỂ
+
+state "Bản nháp\n(Draft)" as Draft
+state "Đang kinh doanh\n(Active)" as Active
+state "Tạm hết hàng\n(OutOfStock)" as OutOfStock
+state "Tạm ẩn / Ngừng bán\n(Hidden)" as Hidden
+state "Đã lưu trữ\n(Archived)" as Archived
+
+[*] --> Draft : Nhân viên tạo mới thông tin sản phẩm
+
+Draft --> Active : Nhân viên duyệt & kích hoạt mở bán
+Draft --> Archived : Hủy bỏ bản nháp
+
+Active --> OutOfStock : Hệ thống phát hiện tồn kho = 0
+OutOfStock --> Active : Nhân viên nhập bổ sung hàng vào kho
+
+Active --> Hidden : Nhân viên tạm ẩn sản phẩm khỏi storefront
+Hidden --> Active : Nhân viên kích hoạt hiển thị lại
+
+Active --> Archived : Nhân viên ngừng kinh doanh vĩnh viễn
+Hidden --> Archived : Xóa sản phẩm khỏi danh mục kinh doanh
+
+Archived --> [*] : Kết thúc vòng đời sản phẩm
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

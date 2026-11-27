@@ -1,0 +1,1632 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+The content has been processed where content has been compressed (code blocks are separated by ⋮---- delimiter).
+
+================================================================
+File Summary
+================================================================
+
+Purpose:
+--------
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+
+File Format:
+------------
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Multiple file entries, each consisting of:
+  a. A separator line (================)
+  b. The file path (File: path/to/file)
+  c. Another separator line
+  d. The full contents of the file
+  e. A blank line
+
+Usage Guidelines:
+-----------------
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+
+Notes:
+------
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: .agent/context/**
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Content has been compressed - code blocks are separated by ⋮---- delimiter
+- Files are sorted by Git change count (files with more changes are at the bottom)
+
+Additional Info:
+----------------
+
+================================================================
+Directory Structure
+================================================================
+config/InternalApiKeyFilter.java
+config/RestTemplateConfig.java
+config/SecurityConfig.java
+controller/AdminPaymentController.java
+controller/PaymentController.java
+controller/WebhookController.java
+dto/ApiResponse.java
+dto/PaymentConfigResponse.java
+dto/PaymentInitiateRequest.java
+dto/PaymentInitiateResponse.java
+dto/PaymentResponse.java
+dto/PaymentStatusResponse.java
+dto/RefundRequest.java
+dto/RefundResponse.java
+entity/OutboxEvent.java
+entity/Payment.java
+entity/Refund.java
+entity/WebhookLog.java
+event/consumer/OrderKafkaConsumer.java
+exception/GlobalExceptionHandler.java
+PaymentServiceApplication.java
+repository/OutboxEventRepository.java
+repository/PaymentRepository.java
+repository/RefundRepository.java
+repository/WebhookLogRepository.java
+scheduler/PaymentScheduler.java
+service/impl/PaymentServiceImpl.java
+service/PaymentService.java
+
+================================================================
+Files
+================================================================
+
+================
+File: config/InternalApiKeyFilter.java
+================
+public class InternalApiKeyFilter extends OncePerRequestFilter {
+⋮----
+protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+⋮----
+if (!request.getRequestURI().startsWith("/api/internal/")) {
+filterChain.doFilter(request, response);
+⋮----
+if (internalApiKey == null || internalApiKey.isBlank()) {
+⋮----
+String provided = request.getHeader("X-Internal-Api-Key");
+if (internalApiKey.equals(provided)) {
+⋮----
+response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"Invalid internal API key\"}");
+
+================
+File: config/RestTemplateConfig.java
+================
+public class RestTemplateConfig {
+⋮----
+public RestTemplate restTemplate(@Value("${app.internal.api-key:}") String internalApiKey) {
+SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+factory.setConnectTimeout(3000); // 3 seconds
+factory.setReadTimeout(5000);    // 5 seconds
+RestTemplate restTemplate = new RestTemplate(factory);
+⋮----
+interceptors.add(new BearerTokenInterceptor());
+if (internalApiKey != null && !internalApiKey.isBlank()) {
+interceptors.add(new InternalApiKeyInterceptor(internalApiKey));
+⋮----
+restTemplate.setInterceptors(interceptors);
+⋮----
+public RestTemplate standardRestTemplate() {
+⋮----
+return new RestTemplate(factory);
+⋮----
+public static class BearerTokenInterceptor implements ClientHttpRequestInterceptor {
+⋮----
+public ClientHttpResponse intercept(HttpRequest request, byte[] body, ClientHttpRequestExecution execution)
+⋮----
+.getRequestAttributes();
+⋮----
+HttpServletRequest currentRequest = attributes.getRequest();
+String authHeader = currentRequest.getHeader("Authorization");
+⋮----
+request.getHeaders().set("Authorization", authHeader);
+⋮----
+return execution.execute(request, body);
+⋮----
+public static class InternalApiKeyInterceptor implements ClientHttpRequestInterceptor {
+⋮----
+if (request.getURI().getPath().contains("/api/internal/")) {
+request.getHeaders().set("X-Internal-Api-Key", internalApiKey);
+
+================
+File: config/SecurityConfig.java
+================
+public class SecurityConfig {
+⋮----
+public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+⋮----
+.csrf(csrf -> csrf.disable())
+.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+.authorizeHttpRequests(auth -> auth
+.requestMatchers("/api/internal/**", "/actuator/health",
+"/api/v1/public/payments/**").permitAll() // Webhook VNPay/MoMo không cần auth
+.requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "STAFF")
+.anyRequest().authenticated()
+⋮----
+.oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthConverter())));
+return http.build();
+⋮----
+public JwtAuthenticationConverter jwtAuthConverter() {
+JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
+if (realmAccess == null || !realmAccess.containsKey("roles")) return List.of();
+⋮----
+List<String> roles = (List<String>) realmAccess.get("roles");
+return roles.stream()
+.map(r -> r.toUpperCase())
+.map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
+.map(SimpleGrantedAuthority::new)
+.collect(Collectors.toList());
+
+================
+File: controller/AdminPaymentController.java
+================
+public class AdminPaymentController {
+⋮----
+public ApiResponse<Page<PaymentResponse>> listPayments(
+⋮----
+return ApiResponse.success(paymentService.getAllPayments(pageable));
+⋮----
+public ApiResponse<RefundResponse> processRefund(@Valid @RequestBody RefundRequest request) {
+// Phản ánh đúng kết quả cổng: chỉ báo "thành công" khi VNPay xác nhận ngay; còn lại là
+// "đã gửi yêu cầu hoàn tiền" (REFUND_PENDING) hoặc "cần xử lý thủ công" (PENDING_MANUAL).
+RefundResponse result = paymentService.processRefund(request);
+return ApiResponse.<RefundResponse>builder()
+.code("SUCCESS")
+.message(result.getMessage())
+.data(result)
+.build();
+
+================
+File: controller/PaymentController.java
+================
+public class PaymentController {
+⋮----
+public ApiResponse<PaymentInitiateResponse> initiatePayment(
+⋮----
+// SECURITY: Prefer the identity from the validated JWT over the X-User-Id/Email
+// headers. The gateway strips and re-injects these headers from the JWT, but if this
+// service is ever reached directly (bypassing the gateway), a caller with their own
+// valid JWT could still forge these headers to impersonate another user.
+if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
+userId = jwt.getSubject();
+String email = jwt.getClaimAsString("email");
+if (email != null && !email.isEmpty()) {
+⋮----
+request.setIpAddress(resolveClientIp(servletRequest));
+request.setUserId(userId);
+request.setEmail(userEmail);
+⋮----
+return ApiResponse.success(paymentService.initiatePayment(request));
+⋮----
+/**
+     * Thanh toán lại (VNPay, tạo URL mới cho cùng đơn) hoặc đổi sang COD sau khi lượt VNPay thất bại/bị hủy.
+     * Tương đương POST /initiate với orderId trên đường dẫn; vẫn kiểm tra chủ đơn, trạng thái đơn và hạn mức COD.
+     */
+⋮----
+public ApiResponse<PaymentInitiateResponse> retryPayment(
+⋮----
+PaymentInitiateRequest request = PaymentInitiateRequest.builder()
+.orderId(orderId)
+.paymentMethod(body.getPaymentMethod())
+.build();
+return initiatePayment(userId, userEmail, request, servletRequest, authentication);
+⋮----
+public ApiResponse<PaymentResponse> getPaymentByOrderId(@PathVariable Long orderId, Authentication authentication) {
+// SECURITY: Derive identity from the validated JWT (not the spoofable X-User-Id
+// header) so this endpoint is safe even if a caller bypasses the API gateway and
+// hits this service directly with a forged header.
+return ApiResponse.success(paymentService.getPaymentByOrderId(orderId, callerUserId(authentication),
+isAdminOrStaff(authentication)));
+⋮----
+/**
+     * Trạng thái thanh toán thật của đơn (theo DB) cho trang kết quả thanh toán - không tin tham số trên URL.
+     * Chỉ chủ đơn hoặc admin/staff.
+     */
+⋮----
+public ApiResponse<PaymentStatusResponse> getPaymentStatus(@PathVariable Long orderId,
+⋮----
+return ApiResponse.success(paymentService.getPaymentStatus(orderId, callerUserId(authentication),
+⋮----
+/** Cấu hình thanh toán cho giao diện: phương thức hỗ trợ và hạn mức COD. */
+⋮----
+public ApiResponse<PaymentConfigResponse> getPaymentConfig() {
+return ApiResponse.success(paymentService.getPaymentConfig());
+⋮----
+private static String callerUserId(Authentication authentication) {
+⋮----
+return jwt.getSubject();
+⋮----
+private static boolean isAdminOrStaff(Authentication authentication) {
+if (authentication != null && authentication.getPrincipal() instanceof Jwt) {
+return authentication.getAuthorities().stream()
+.map(GrantedAuthority::getAuthority)
+.anyMatch(a -> a.equals("ROLE_ADMIN") || a.equals("ROLE_STAFF"));
+⋮----
+private static String resolveClientIp(HttpServletRequest servletRequest) {
+String ip = servletRequest.getHeader("X-Forwarded-For");
+if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+ip = servletRequest.getRemoteAddr();
+⋮----
+public static class RetryPaymentRequest {
+
+================
+File: controller/WebhookController.java
+================
+public class WebhookController {
+⋮----
+public ResponseEntity<?> vnpayCallback(
+⋮----
+String ip = request.getHeader("X-Forwarded-For");
+if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+ip = request.getRemoteAddr();
+⋮----
+log.info("VNPAY IPN Webhook triggered from IP: {} with params: {}", ip, queryParams);
+String rspCode = paymentService.verifyVnPayCallback(queryParams);
+⋮----
+response.put("RspCode", rspCode);
+⋮----
+response.put("Message", "Confirm Success");
+⋮----
+response.put("Message", "Invalid Signature");
+⋮----
+response.put("Message", "Order not found");
+⋮----
+response.put("Message", "Order already paid");
+⋮----
+response.put("Message", "Unknown error");
+⋮----
+// Detect if request came from browser vs VNPAY background IPN
+String acceptHeader = request.getHeader("Accept");
+boolean isBrowser = acceptHeader != null && acceptHeader.contains("text/html");
+⋮----
+// Trước đây paymentStatus = RspCode của IPN ("00" = "đã xử lý webhook", kể cả khi khách HỦY ở VNPay)
+// nên trang kết quả báo "thành công" sai (UI_PH5_FR02_007). Giờ mã hiển thị lấy theo trạng thái
+// Payment thật trong DB sau khi xử lý (idempotent: IPN và trình duyệt cùng gọi cũng không sao):
+//   "00" chỉ khi Payment SUCCESS; còn lại là vnp_ResponseCode của VNPay (vd. 24 = khách hủy) hoặc 99.
+// paymentResult = SUCCESS | FAILED | PENDING để FE hiển thị; FE nên gọi
+// GET /api/v1/payments/order/{orderId}/status để lấy kết quả chính thức.
+String txnRef = queryParams.get("vnp_TxnRef");
+⋮----
+Payment payment = paymentRepository.findByTxnRef(txnRef).orElse(null);
+⋮----
+orderId = payment.getOrderId();
+String status = payment.getStatus() == null ? "" : payment.getStatus().toUpperCase();
+String vnpCode = queryParams.get("vnp_ResponseCode");
+if ("SUCCESS".equals(status)) {
+⋮----
+} else if ("PENDING".equals(status)) {
+displayRspCode = vnpCode != null && !"00".equals(vnpCode) ? vnpCode : "99";
+⋮----
+log.info("Redirecting customer browser to: {}", targetUrl);
+return ResponseEntity.status(HttpStatus.FOUND)
+.header("Location", targetUrl)
+.build();
+⋮----
+return ResponseEntity.ok(response);
+
+================
+File: dto/ApiResponse.java
+================
+public class ApiResponse<T> {
+⋮----
+public static <T> ApiResponse<T> success(T data) {
+return ApiResponse.<T>builder()
+.code("SUCCESS")
+.message("Success")
+.data(data)
+.build();
+⋮----
+public static <T> ApiResponse<T> error(String code, String message) {
+⋮----
+.code(code)
+.message(message)
+.data(null)
+
+================
+File: dto/PaymentConfigResponse.java
+================
+public class PaymentConfigResponse {
+/** Phương thức thanh toán được hỗ trợ: VNPAY, COD. */
+⋮----
+/** COD chỉ cho đơn có thành tiền <= giá trị này (VND). */
+
+================
+File: dto/PaymentInitiateRequest.java
+================
+public class PaymentInitiateRequest {
+⋮----
+private String paymentMethod; // e.g. VNPAY, COD
+
+================
+File: dto/PaymentInitiateResponse.java
+================
+public class PaymentInitiateResponse {
+⋮----
+private String redirectUrl; // Redirect URL to VNPAY gateway
+
+================
+File: dto/PaymentResponse.java
+================
+public class PaymentResponse {
+
+================
+File: dto/PaymentStatusResponse.java
+================
+/**
+ * Trạng thái thanh toán thật của một đơn (lấy từ DB), dùng cho trang kết quả thanh toán thay vì tin tham số
+ * trên URL (UI_PH5_FR02_004, UI_PH5_FR02_007).
+ */
+⋮----
+public class PaymentStatusResponse {
+⋮----
+/** Trạng thái đơn bên order-service (null nếu tạm thời không tra được). */
+⋮----
+/** NOT_INITIATED, PENDING, SUCCESS, FAILED, EXPIRED, REFUND_PENDING, PARTIALLY_REFUNDED, REFUNDED. */
+⋮----
+/** Kết quả rút gọn cho giao diện: SUCCESS, FAILED, PENDING, REFUNDED, NOT_INITIATED. */
+⋮----
+/** Còn được thanh toán lại qua VNPay (đơn vẫn chờ thanh toán và chưa trả tiền thành công). */
+⋮----
+/** Còn được đổi sang COD (như canRetry và số tiền không vượt hạn mức COD). */
+
+================
+File: dto/RefundRequest.java
+================
+public class RefundRequest {
+
+================
+File: dto/RefundResponse.java
+================
+/**
+ * Kết quả yêu cầu hoàn tiền của admin - phản ánh đúng kết quả cổng thanh toán, không báo "thành công"
+ * khi VNPay chưa xác nhận (UI_PH5_FR03_008).
+ *
+ * <p>{@code status}:
+ * <ul>
+ *   <li>SUCCESS - tiền đã được hoàn (VNPay xác nhận ngay, hoặc COD ghi nhận hoàn thủ công);</li>
+ *   <li>REFUND_PENDING - đã gửi yêu cầu, cổng chưa xác nhận (lỗi tạm thời), hệ thống sẽ tự thử lại;</li>
+ *   <li>PENDING_MANUAL - VNPay từ chối, cần xử lý thủ công.</li>
+ * </ul>
+ */
+⋮----
+public class RefundResponse {
+⋮----
+/** Trạng thái Payment sau khi xử lý (SUCCESS, PARTIALLY_REFUNDED, REFUNDED...). */
+
+================
+File: entity/OutboxEvent.java
+================
+public class OutboxEvent {
+⋮----
+private String aggregateId; // e.g., orderId or paymentId
+⋮----
+private String aggregateType; // e.g., "Payment" — required by Debezium EventRouter
+⋮----
+protected void onCreate() {
+// UTC: Debezium lấy cột này làm timestamp message Kafka và coi DATETIME là UTC; ghi giờ JVM
+// (Asia/Ho_Chi_Minh trong docker-compose) làm mọi consumer dùng timestamp (vd PURCHASE) lệch +7h.
+this.createdAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
+
+================
+File: entity/Payment.java
+================
+public class Payment {
+⋮----
+private String txnRef; // Unique transaction reference code
+⋮----
+private String gatewayTxnId; // Gateway transaction code (e.g. from VNPAY)
+⋮----
+private String paymentMethod; // VNPAY, COD, etc.
+⋮----
+private String status = "PENDING"; // PENDING, SUCCESS, FAILED, REFUNDED
+⋮----
+/**
+     * Thời điểm của lần khởi tạo thanh toán gần nhất. Bản ghi Payment được dùng lại khi khách thanh toán
+     * lại / đổi sang COD, nên hạn của một lượt VNPay phải tính từ đây chứ không phải {@code createdAt}.
+     * Null với dữ liệu cũ (khi đó dùng createdAt).
+     */
+⋮----
+/**
+     * Mã giao dịch VNPay của các lượt trước đã bị thay khi khách thanh toán lại / đổi sang COD
+     * (phân tách bằng dấu phẩy). Khách vẫn có thể hoàn tất trang VNPay cũ -> IPN của mã cũ phải
+     * được ghi nhận (hoặc hoàn tiền nếu trả trùng), không được bỏ qua.
+     */
+⋮----
+protected void onCreate() {
+this.createdAt = LocalDateTime.now();
+this.updatedAt = LocalDateTime.now();
+⋮----
+protected void onUpdate() {
+
+================
+File: entity/Refund.java
+================
+public class Refund {
+⋮----
+private String status = "PENDING"; // PENDING, SUCCESS, FAILED
+⋮----
+protected void onCreate() {
+this.createdAt = LocalDateTime.now();
+
+================
+File: entity/WebhookLog.java
+================
+public class WebhookLog {
+⋮----
+private String gateway; // VNPAY, etc.
+⋮----
+protected void onCreate() {
+this.createdAt = LocalDateTime.now();
+
+================
+File: event/consumer/OrderKafkaConsumer.java
+================
+public class OrderKafkaConsumer {
+⋮----
+public void consumeOrderEvent(String message, Acknowledgment ack) {
+log.info("Received order event payload in payment-service: {}", message);
+⋮----
+rootNode = objectMapper.readTree(message);
+if (rootNode.isTextual()) {
+rootNode = objectMapper.readTree(rootNode.asText());
+⋮----
+log.error("Failed to parse JSON payload for order event: {}. Message: {}", e.getMessage(), message);
+ack.acknowledge();
+⋮----
+JsonNode eventTypeNode = rootNode.get("eventType");
+JsonNode orderIdNode = rootNode.get("orderId");
+⋮----
+log.error("Invalid order event payload: eventType or orderId is missing. Message: {}", message);
+⋮----
+String eventType = eventTypeNode.asText();
+Long orderId = orderIdNode.asLong();
+⋮----
+if ("OrderCancelledEvent".equalsIgnoreCase(eventType)) {
+log.info("Processing OrderCancelledEvent for Order ID: {}", orderId);
+⋮----
+paymentService.initiateAutoRefund(orderId);
+⋮----
+log.error("Error processing refund/cancellation for Order ID: {}", orderId, e);
+throw new RuntimeException("Error processing OrderCancelledEvent for payments", e);
+⋮----
+} else if ("OrderDeliveredEvent".equalsIgnoreCase(eventType)) {
+log.info("Processing OrderDeliveredEvent for Order ID: {}", orderId);
+⋮----
+Optional<Payment> paymentOpt = paymentRepository.findByOrderId(orderId);
+if (paymentOpt.isPresent()) {
+Payment payment = paymentOpt.get();
+if ("COD".equalsIgnoreCase(payment.getPaymentMethod()) && "PENDING".equalsIgnoreCase(payment.getStatus())) {
+payment.setStatus("SUCCESS");
+payment.setPaidAt(LocalDateTime.now());
+paymentRepository.save(payment);
+log.info("COD Payment for Order ID {} successfully updated to SUCCESS upon delivery", orderId);
+⋮----
+log.info("Payment for Order ID {} has method {} and status {}. No action needed.",
+orderId, payment.getPaymentMethod(), payment.getStatus());
+⋮----
+log.info("No payment record found for Order ID {}.", orderId);
+⋮----
+log.error("Error updating payment status for Order ID: {}", orderId, e);
+throw new RuntimeException("Error processing OrderDeliveredEvent for payments", e);
+
+================
+File: exception/GlobalExceptionHandler.java
+================
+public class GlobalExceptionHandler {
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(IllegalArgumentException ex) {
+log.warn("Invalid argument: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.BAD_REQUEST)
+.body(ApiResponse.error("BAD_REQUEST", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleIllegalStateException(IllegalStateException ex) {
+log.warn("Invalid state: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.CONFLICT)
+.body(ApiResponse.error("INVALID_STATE", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(AccessDeniedException ex) {
+log.warn("Access denied: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.FORBIDDEN)
+.body(ApiResponse.error("FORBIDDEN", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationException(
+⋮----
+log.warn("Validation error: {}", ex.getMessage());
+⋮----
+ex.getBindingResult().getAllErrors().forEach((error) -> {
+String fieldName = ((FieldError) error).getField();
+String errorMessage = error.getDefaultMessage();
+errors.put(fieldName, errorMessage);
+⋮----
+.body(ApiResponse.<Map<String, String>>builder()
+.code("VALIDATION_ERROR")
+.message("Validation failed")
+.data(errors)
+.build());
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex) {
+log.warn("JSON parse error: {}", ex.getMessage());
+⋮----
+.body(ApiResponse.error("BAD_REQUEST", "Invalid request body format (JSON parse error)."));
+⋮----
+public void handleAsyncRequestNotUsableException(org.springframework.web.context.request.async.AsyncRequestNotUsableException ex) {
+log.debug("Client disconnected or connection broken during async processing: {}", ex.getMessage());
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleGeneralException(Exception ex) {
+log.error("Internal server error", ex);
+⋮----
+.status(HttpStatus.INTERNAL_SERVER_ERROR)
+.body(ApiResponse.error("INTERNAL_SERVER_ERROR",
+
+================
+File: PaymentServiceApplication.java
+================
+public class PaymentServiceApplication {
+public static void main(String[] args) {
+SpringApplication.run(PaymentServiceApplication.class, args);
+
+================
+File: repository/OutboxEventRepository.java
+================
+public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> {
+⋮----
+List<OutboxEvent> findByPublishedFalseOrderByCreatedAtAsc();
+⋮----
+void deleteByCreatedAtBefore(LocalDateTime threshold);
+
+================
+File: repository/PaymentRepository.java
+================
+public interface PaymentRepository extends JpaRepository<Payment, Long> {
+Optional<Payment> findByTxnRef(String txnRef);
+Optional<Payment> findByOrderId(Long orderId);
+⋮----
+Optional<Payment> findByTxnRefWithLock(@Param("txnRef") String txnRef);
+⋮----
+Optional<Payment> findBySupersededTxnRefWithLock(@Param("txnRef") String txnRef);
+⋮----
+Optional<Payment> findByOrderIdWithLock(@Param("orderId") Long orderId);
+⋮----
+Optional<Payment> findByIdWithLock(@Param("id") Long id);
+⋮----
+List<Payment> findAllByStatusAndCreatedAtBefore(String status, LocalDateTime createdAt);
+⋮----
+/** Lượt thanh toán quá hạn: tính theo lần khởi tạo gần nhất (attemptAt), dữ liệu cũ thì theo createdAt. */
+⋮----
+List<Payment> findExpiredAttempts(@Param("status") String status, @Param("cutoff") LocalDateTime cutoff);
+
+================
+File: repository/RefundRepository.java
+================
+public interface RefundRepository extends JpaRepository<Refund, Long> {
+List<Refund> findByPaymentId(Long paymentId);
+List<Refund> findByStatus(String status);
+boolean existsByPaymentId(Long paymentId);
+⋮----
+Optional<Refund> findByIdWithLock(@Param("id") Long id);
+
+================
+File: repository/WebhookLogRepository.java
+================
+public interface WebhookLogRepository extends JpaRepository<WebhookLog, Long> {
+
+================
+File: scheduler/PaymentScheduler.java
+================
+public class PaymentScheduler {
+⋮----
+// Run every 5 minutes to clean up expired PENDING payments
+⋮----
+public void cleanupExpiredPayments() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofMinutes(4));
+if (!Boolean.TRUE.equals(locked)) {
+log.debug("Another instance is running cleanupExpiredPayments scheduler task. Skipping.");
+⋮----
+log.info("Starting scheduled cleanup of expired pending payments...");
+⋮----
+paymentService.cancelExpiredPayments();
+log.info("Completed scheduled cleanup of expired pending payments.");
+⋮----
+log.error("Failed to run scheduled cleanup of expired pending payments: {}", e.getMessage(), e);
+⋮----
+// Run every minute to process pending refunds asynchronously
+⋮----
+public void processPendingRefunds() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofSeconds(45));
+⋮----
+log.debug("Another instance is running processPendingRefunds scheduler task. Skipping.");
+⋮----
+log.info("Starting scheduled processing of pending refunds...");
+⋮----
+paymentService.processPendingRefunds();
+log.info("Completed scheduled processing of pending refunds.");
+⋮----
+log.error("Failed to run scheduled processing of pending refunds: {}", e.getMessage(), e);
+⋮----
+// V-14 FIX: Cleanup old outbox events with distributed lock to prevent duplicate execution
+⋮----
+public void cleanupOutboxEvents() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofMinutes(10));
+⋮----
+log.debug("Another instance is running cleanupOutboxEvents scheduler task. Skipping.");
+⋮----
+log.info("Starting daily cleanup of payment outbox events...");
+⋮----
+LocalDateTime threshold = LocalDateTime.now(java.time.ZoneOffset.UTC).minusDays(2);
+outboxEventRepository.deleteByCreatedAtBefore(threshold);
+log.info("Finished cleanup of payment outbox events older than {}", threshold);
+⋮----
+log.error("Failed to cleanup payment outbox events: {}", e.getMessage(), e);
+
+================
+File: service/impl/PaymentServiceImpl.java
+================
+public class PaymentServiceImpl implements PaymentService {
+⋮----
+private static final java.time.Duration PAYMENT_LOCK_TTL = java.time.Duration.ofSeconds(15);
+⋮----
+// Khởi tạo sẵn giá trị mặc định để unit test dựng service bằng constructor vẫn có hạn mức.
+⋮----
+/** Phương thức thanh toán được hỗ trợ. Phương thức khác (vd. MOMO) bị từ chối ngay khi khởi tạo. */
+public static final List<String> SUPPORTED_METHODS = List.of(GATEWAY_VNPAY, METHOD_COD);
+/** Hạn mức COD mặc định: đơn có thành tiền trên mức này phải thanh toán trực tuyến. */
+public static final BigDecimal DEFAULT_COD_MAX_AMOUNT = new BigDecimal("20000000");
+/** Loại thất bại gắn vào PaymentFailedEvent để order-service biết có nên hủy đơn hay không. */
+⋮----
+// Refund.status: VNPAY rejected the refund or a non-retryable error occurred - needs a human to look at it.
+// Kept distinct from STATUS_PENDING so the automatic scheduler retry loop does not spin on it forever.
+⋮----
+public PaymentInitiateResponse initiatePayment(PaymentInitiateRequest request) {
+// Chỉ chấp nhận phương thức được hỗ trợ (TC_PH5_INIT_08). Trước đây "MOMO" vẫn đi qua VNPay, và khi
+// hoàn tiền bị coi như COD -> đánh dấu đã hoàn mà không chuyển tiền.
+String method = normalizePaymentMethod(request.getPaymentMethod());
+request.setPaymentMethod(method);
+⋮----
+// BUG-03 FIX: Use Redis distributed lock instead of JVM-local
+// ConcurrentHashMap.
+// ConcurrentHashMap only works within a single JVM; with multiple
+// payment-service
+// instances, two concurrent requests could both pass and create duplicate
+// Payment records.
+String payLockKey = "payment:initiate:lock:" + request.getOrderId();
+String lockValue = UUID.randomUUID().toString();
+Boolean acquired = stringRedisTemplate.opsForValue()
+.setIfAbsent(payLockKey, lockValue, PAYMENT_LOCK_TTL);
+⋮----
+if (!Boolean.TRUE.equals(acquired)) {
+throw new IllegalStateException(
+"Payment initiation already in progress for order " + request.getOrderId() + ". Please try again.");
+⋮----
+// STEP 1: Fetch order details from order-service to verify status and retrieve
+// correct payment amount (prevent price tampering). This is a network call and must
+// run OUTSIDE any DB transaction (V-01/V-11 pattern) so a slow/stalled order-service
+// never holds a payment-service DB connection open.
+⋮----
+Map<?, ?> orderData = fetchOrderSummary(request.getOrderId());
+String orderStatus = (String) orderData.get("status");
+String orderUserId = (String) orderData.get("userId");
+⋮----
+// SECURITY CHECK: Verify that the order actually belongs to the user initiating
+// the payment
+if (orderUserId != null && !orderUserId.equalsIgnoreCase(request.getUserId())) {
+throw new IllegalArgumentException(
+⋮----
+// Only allow payment for PENDING or AWAITING_PAYMENT orders. Lỗi nghiệp vụ -> 409, không bọc
+// thành RuntimeException chung (-> 500) như trước (TC_PH5_INIT_07).
+if (!"PENDING".equalsIgnoreCase(orderStatus) && !"AWAITING_PAYMENT".equalsIgnoreCase(orderStatus)) {
+throw new IllegalStateException("Không thể thanh toán đơn hàng ở trạng thái " + orderStatus
+⋮----
+paymentDeadline = parseDateTime(orderData.get("paymentDeadline"));
+if (paymentDeadline != null && LocalDateTime.now().isAfter(paymentDeadline)) {
+⋮----
+Object finalAmountObj = orderData.get("finalAmount");
+⋮----
+throw new RuntimeException("Order final amount is null");
+⋮----
+verifiedAmount = BigDecimal.valueOf(((Number) finalAmountObj).doubleValue());
+⋮----
+verifiedAmount = new BigDecimal(finalAmountObj.toString());
+⋮----
+request.setAmount(verifiedAmount);
+⋮----
+log.error("Security violation for Order ID: {} by User ID: {}", request.getOrderId(),
+request.getUserId());
+⋮----
+log.error("Failed to verify order with order-service. Order ID: {}", request.getOrderId(), e);
+throw new RuntimeException("Order verification failed: " + e.getMessage());
+⋮----
+// Hạn mức COD: đơn giá trị lớn phải trả trước qua VNPay (rủi ro "bom hàng").
+if (METHOD_COD.equals(method) && request.getAmount().compareTo(codMaxAmount) > 0) {
+throw new IllegalArgumentException(codLimitMessage());
+⋮----
+// STEP 1.5: Nếu lượt VNPay trước vẫn đang PENDING (khách chưa quay về từ cổng), hỏi lại VNPay trước
+// khi tạo lượt mới / đổi sang COD - không để giao dịch đã trừ tiền bị "mồ côi" vì txnRef bị thay.
+guardInFlightVnPayAttempt(request.getOrderId());
+⋮----
+// STEP 2: Short DB transaction - idempotency check, persist Payment, build the VNPAY
+// redirect URL (no network calls inside).
+⋮----
+TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+return transactionTemplate.execute(status -> {
+String txnRef = UUID.randomUUID().toString();
+⋮----
+// IDEMPOTENCY / REUSE CHECK: Check if a payment record already exists for this
+// order
+// Khóa bản ghi: IPN có thể vừa ghi SUCCESS sau bước kiểm tra ở trên -> kiểm tra lại trên
+// bản ghi đã khóa, tránh ghi đè SUCCESS thành PENDING (khách bị trừ tiền 2 lần).
+⋮----
+Optional<Payment> existingPaymentOpt = paymentRepository.findByOrderIdWithLock(request.getOrderId());
+if (existingPaymentOpt.isPresent()) {
+Payment existingPayment = existingPaymentOpt.get();
+rejectIfAlreadySettled(existingPayment);
+rememberSupersededVnPayTxn(existingPayment);
+⋮----
+// If the payment is PENDING, FAILED or EXPIRED (thanh toán lại / đổi phương thức),
+// reuse the existing record instead of creating duplicates
+⋮----
+payment.setPaymentMethod(request.getPaymentMethod());
+payment.setAmount(request.getAmount());
+payment.setTxnRef(txnRef);
+payment.setStatus(STATUS_PENDING);
+payment.setFailureCode(null);
+payment.setGatewayResponse(null);
+payment.setGatewayTxnId(null);
+payment.setAttemptAt(LocalDateTime.now());
+⋮----
+payment = Payment.builder()
+.orderId(request.getOrderId())
+.userId(request.getUserId())
+.email(request.getEmail())
+.txnRef(txnRef)
+.paymentMethod(request.getPaymentMethod())
+.amount(request.getAmount())
+.status(STATUS_PENDING)
+.attemptAt(LocalDateTime.now())
+.build();
+⋮----
+payment = paymentRepository.save(payment);
+⋮----
+if (METHOD_COD.equalsIgnoreCase(request.getPaymentMethod())) {
+// Cash on delivery - initially pending, will complete on delivery
+⋮----
+paymentRepository.save(payment);
+⋮----
+publishPaymentEvent("PaymentCODConfirmedEvent", payment, payment.getAmount(),
+⋮----
+return PaymentInitiateResponse.builder()
+.paymentId(payment.getId())
+⋮----
+.redirectUrl("")
+⋮----
+// VNPAY Link Construction
+String redirectUrl = buildVnPayUrl(payment, txnRef, request.getIpAddress(), deadline);
+⋮----
+.redirectUrl(redirectUrl)
+⋮----
+// Release Redis lock — only if we still own it (prevents removing a lock
+// re-acquired by another request after TTL expiry)
+String currentVal = stringRedisTemplate.opsForValue().get(payLockKey);
+if (lockValue.equals(currentVal)) {
+stringRedisTemplate.delete(payLockKey);
+⋮----
+private Map<?, ?> fetchOrderSummary(Long orderId) {
+⋮----
+ApiResponse<?> orderApiResponse = restTemplate.getForObject(orderServiceUrl, ApiResponse.class);
+if (orderApiResponse == null || !"SUCCESS".equalsIgnoreCase(orderApiResponse.getCode())
+|| orderApiResponse.getData() == null) {
+throw new RuntimeException("Failed to retrieve order details from order-service");
+⋮----
+return (Map<?, ?>) orderApiResponse.getData();
+⋮----
+/** Lượt VNPay cũ bị thay: lưu lại mã để IPN muộn của trang VNPay cũ vẫn tìm được đơn. */
+private void rememberSupersededVnPayTxn(Payment payment) {
+if (!GATEWAY_VNPAY.equalsIgnoreCase(payment.getPaymentMethod()) || payment.getTxnRef() == null) {
+⋮----
+String previous = payment.getPreviousTxnRefs();
+payment.setPreviousTxnRefs(previous == null || previous.isBlank()
+? payment.getTxnRef()
+: previous + "," + payment.getTxnRef());
+⋮----
+/**
+     * IPN thành công cho một lượt VNPay đã bị thay (khách vẫn trả ở tab cũ sau khi bấm thanh toán lại /
+     * đổi sang COD). Tiền đã bị trừ nên không được bỏ qua:
+     * - Đơn chưa được thanh toán (lượt hiện tại PENDING, kể cả COD): nhận lượt cũ là giao dịch thành công.
+     * - Đã thanh toán bằng lượt khác / đã hủy: tạo yêu cầu hoàn tiền thủ công cho mã giao dịch cũ.
+     */
+private String handleSupersededVnPayCallback(Payment payment, String txnRef, Map<String, String> queryParams,
+⋮----
+String responseCode = queryParams.get("vnp_ResponseCode");
+if (!"00".equals(responseCode)) {
+log.info("Ignoring non-success IPN ({}) for superseded VNPay attempt {} of order {}",
+responseCode, txnRef, payment.getOrderId());
+saveWebhookLog(rawParamsJson, true, true);
+⋮----
+String amountStr = queryParams.get("vnp_Amount");
+long expectedCents = payment.getAmount().multiply(BigDecimal.valueOf(100)).longValue();
+if (amountStr == null || !amountStr.equals(String.valueOf(expectedCents))) {
+saveWebhookLog(rawParamsJson, true, false);
+⋮----
+String others = java.util.Arrays.stream(payment.getPreviousTxnRefs().split(","))
+.map(String::trim)
+.filter(ref -> !ref.isEmpty() && !ref.equals(txnRef))
+.collect(java.util.stream.Collectors.joining(","));
+⋮----
+if (STATUS_PENDING.equalsIgnoreCase(payment.getStatus())) {
+log.warn("Superseded VNPay attempt {} of order {} was paid; adopting it as the successful payment"
++ " (current attempt {} {} is replaced).", txnRef, payment.getOrderId(),
+payment.getPaymentMethod(), payment.getTxnRef());
+String replaced = GATEWAY_VNPAY.equalsIgnoreCase(payment.getPaymentMethod()) ? payment.getTxnRef() : null;
+payment.setPreviousTxnRefs(replaced == null ? others : (others.isEmpty() ? replaced : others + "," + replaced));
+⋮----
+payment.setPaymentMethod(GATEWAY_VNPAY);
+payment.setStatus(STATUS_SUCCESS);
+⋮----
+payment.setPaidAt(LocalDateTime.now());
+payment.setGatewayTxnId(queryParams.get("vnp_TransactionNo"));
+payment.setGatewayResponse(rawParamsJson);
+⋮----
+publishPaymentEvent("PaymentSuccessEvent", payment, payment.getAmount(),
+⋮----
+log.error("Duplicate/late VNPay payment for superseded attempt {} of order {} (payment status {})."
++ " Creating a manual refund request.", txnRef, payment.getOrderId(), payment.getStatus());
+payment.setPreviousTxnRefs(others);
+⋮----
+refundRepository.save(Refund.builder()
+⋮----
+.refundAmount(payment.getAmount())
+.reason("Hoàn tiền thủ công: khách đã thanh toán trùng qua lượt VNPay cũ, mã giao dịch " + txnRef
++ " (VNPay TransactionNo " + queryParams.get("vnp_TransactionNo") + ")")
+.status(REFUND_STATUS_PENDING_MANUAL)
+.build());
+⋮----
+private void rejectIfAlreadySettled(Payment existingPayment) {
+String currentStatus = existingPayment.getStatus();
+if (STATUS_SUCCESS.equalsIgnoreCase(currentStatus)) {
+⋮----
+if (STATUS_REFUNDED.equalsIgnoreCase(currentStatus)
+|| STATUS_PARTIALLY_REFUNDED.equalsIgnoreCase(currentStatus)
+|| STATUS_REFUND_PENDING.equalsIgnoreCase(currentStatus)) {
+throw new IllegalStateException("Payment has already been refunded for this order.");
+⋮----
+/**
+     * Lượt VNPay trước còn PENDING và URL thanh toán chưa hết hạn: hỏi VNPay (querydr, ngoài transaction).
+     * Đã trả tiền -> ghi nhận SUCCESS và từ chối tạo lượt mới; chưa rõ kết quả -> yêu cầu đợi.
+     */
+private void guardInFlightVnPayAttempt(Long orderId) {
+Optional<Payment> existingOpt = paymentRepository.findByOrderId(orderId);
+if (existingOpt.isEmpty()) {
+⋮----
+Payment existing = existingOpt.get();
+rejectIfAlreadySettled(existing);
+if (!STATUS_PENDING.equalsIgnoreCase(existing.getStatus())
+|| !GATEWAY_VNPAY.equalsIgnoreCase(existing.getPaymentMethod())) {
+⋮----
+LocalDateTime attemptAt = attemptTime(existing);
+if (attemptAt == null || attemptAt.isBefore(LocalDateTime.now().minusMinutes(paymentExpiryMinutes))) {
+return; // URL VNPay cũ đã hết hạn, không thể còn giao dịch thành công mới
+⋮----
+String vnpStatus = checkVnPayTransactionStatus(existing);
+if ("00".equals(vnpStatus)) {
+TransactionTemplate tx = new TransactionTemplate(transactionManager);
+tx.executeWithoutResult(st -> paymentRepository.findByTxnRefWithLock(existing.getTxnRef()).ifPresent(p -> {
+if (STATUS_PENDING.equalsIgnoreCase(p.getStatus())) {
+p.setStatus(STATUS_SUCCESS);
+p.setPaidAt(LocalDateTime.now());
+paymentRepository.save(p);
+publishPaymentEvent("PaymentSuccessEvent", p, p.getAmount(), "VNPAY QueryDR sync success");
+⋮----
+throw new IllegalStateException("Đơn hàng đã được thanh toán thành công qua VNPay.");
+⋮----
+// "01" (chưa hoàn tất), "02" (thất bại), NOT_FOUND: an toàn để tạo lượt mới.
+⋮----
+private String normalizePaymentMethod(String method) {
+String normalized = method == null ? "" : method.trim().toUpperCase(Locale.ROOT);
+if (!SUPPORTED_METHODS.contains(normalized)) {
+throw new IllegalArgumentException("Phương thức thanh toán không được hỗ trợ: " + method
++ ". Chỉ hỗ trợ " + String.join(", ", SUPPORTED_METHODS) + ".");
+⋮----
+private String codLimitMessage() {
+return "Đơn hàng có giá trị trên " + formatVnd(codMaxAmount)
+⋮----
+private static String formatVnd(BigDecimal amount) {
+⋮----
+symbols.setGroupingSeparator('.');
+return new java.text.DecimalFormat("#,##0", symbols).format(amount) + "đ";
+⋮----
+private static LocalDateTime attemptTime(Payment payment) {
+return payment.getAttemptAt() != null ? payment.getAttemptAt() : payment.getCreatedAt();
+⋮----
+private static LocalDateTime parseDateTime(Object value) {
+⋮----
+if (value instanceof List<?> parts && parts.size() >= 5) {
+// Jackson WRITE_DATES_AS_TIMESTAMPS: [yyyy, MM, dd, HH, mm, (ss)]
+int sec = parts.size() > 5 ? ((Number) parts.get(5)).intValue() : 0;
+return LocalDateTime.of(((Number) parts.get(0)).intValue(), ((Number) parts.get(1)).intValue(),
+((Number) parts.get(2)).intValue(), ((Number) parts.get(3)).intValue(),
+((Number) parts.get(4)).intValue(), sec);
+⋮----
+return LocalDateTime.parse(value.toString());
+⋮----
+log.warn("Could not parse paymentDeadline value '{}': {}", value, e.getMessage());
+⋮----
+public String verifyVnPayCallback(Map<String, String> queryParams) {
+log.info("Received VNPAY callback parameters: {}", queryParams);
+⋮----
+rawParamsJson = objectMapper.writeValueAsString(queryParams);
+⋮----
+log.error("Failed serialization of query params for logging: {}", e.getMessage());
+⋮----
+String secureHash = queryParams.get("vnp_SecureHash");
+⋮----
+saveWebhookLog(rawParamsJson, false, false);
+return "97"; // Signature fail
+⋮----
+// Calculate SecureHash
+⋮----
+for (Map.Entry<String, String> entry : queryParams.entrySet()) {
+if (entry.getKey() != null && entry.getKey().startsWith("vnp_") && !entry.getKey().equals("vnp_SecureHash")
+&& !entry.getKey().equals("vnp_SecureHashType")) {
+if (entry.getValue() != null && !entry.getValue().isEmpty()) {
+fields.put(entry.getKey(), entry.getValue());
+⋮----
+StringBuilder signData = new StringBuilder();
+Iterator<Map.Entry<String, String>> itr = fields.entrySet().iterator();
+while (itr.hasNext()) {
+Map.Entry<String, String> entry = itr.next();
+signData.append(entry.getKey());
+signData.append('=');
+// Spring URL-decodes params; re-encode to match VNPay's server-side hash computation
+signData.append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8));
+if (itr.hasNext()) {
+signData.append('&');
+⋮----
+String computedHash = hmacSha512(vnpHashSecret, signData.toString());
+boolean signatureValid = computedHash.equalsIgnoreCase(secureHash);
+⋮----
+log.warn("VNPAY signature mismatch. SecureHash={}, Computed={}", secureHash, computedHash);
+⋮----
+return "97"; // Signature mismatch
+⋮----
+String txnRef = queryParams.get("vnp_TxnRef");
+Payment payment = paymentRepository.findByTxnRefWithLock(txnRef)
+.orElse(null);
+⋮----
+if (payment == null && txnRef != null && !txnRef.isBlank()) {
+Payment superseded = paymentRepository.findBySupersededTxnRefWithLock(txnRef).orElse(null);
+⋮----
+return handleSupersededVnPayCallback(superseded, txnRef, queryParams, rawParamsJson);
+⋮----
+return "01"; // Order not found
+⋮----
+// Validate amount to prevent price tampering
+⋮----
+return "04"; // Invalid amount
+⋮----
+long callbackAmountCents = Long.parseLong(amountStr);
+long expectedAmountCents = payment.getAmount().multiply(BigDecimal.valueOf(100)).longValue();
+⋮----
+log.warn("VNPAY payment amount mismatch. Expected (cents): {}, Received: {}", expectedAmountCents,
+⋮----
+log.error("Failed to parse vnp_Amount: {}", amountStr);
+⋮----
+if (!STATUS_PENDING.equalsIgnoreCase(payment.getStatus())) {
+// Late payment check: if payment status is EXPIRED or FAILED, but VNPAY says
+// transaction was success ("00"),
+// we must change it to REFUND_PENDING and create a Refund record so customer's
+// money is not leaked!
+if ("00".equals(responseCode) && (STATUS_EXPIRED.equalsIgnoreCase(payment.getStatus())
+|| STATUS_FAILED.equalsIgnoreCase(payment.getStatus()))) {
+log.warn(
+⋮----
+txnRef, payment.getAmount());
+payment.setStatus(STATUS_REFUND_PENDING);
+⋮----
+Refund refund = Refund.builder()
+⋮----
+.reason("Auto-refund: Late payment received for expired/failed order")
+⋮----
+refundRepository.save(refund);
+⋮----
+return "02"; // Order already paid
+⋮----
+if ("00".equals(responseCode)) {
+⋮----
+publishPaymentEvent("PaymentSuccessEvent", payment, payment.getAmount(), "VNPAY callback successful");
+return "00"; // Confirm payment success
+⋮----
+payment.setStatus(STATUS_FAILED);
+payment.setFailureCode(responseCode);
+⋮----
+// Thanh toán thất bại / khách hủy ở cổng VNPay: KHÔNG hủy đơn. Đơn vẫn chờ thanh toán (giữ hàng tới
+// hết hạn), khách được thanh toán lại hoặc đổi sang COD. failureType báo cho order-service biết.
+publishPaymentEvent("PaymentFailedEvent", payment, payment.getAmount(),
+⋮----
+Map.of("failureType", FAILURE_TYPE_GATEWAY_DECLINED, "retryable", true,
+⋮----
+return "00"; // Confirm webhook processed successfully (even though payment itself failed)
+⋮----
+public RefundResponse processRefund(RefundRequest request) {
+// STEP 1: Read-only snapshot (no lock, no transaction) - just enough to validate the
+// request and build the gateway call.
+Payment snapshot = paymentRepository.findById(request.getPaymentId())
+.orElseThrow(() -> new IllegalArgumentException("Payment record not found"));
+⋮----
+// Allow refunding a payment that was already partially refunded (to top it up further)
+if (!STATUS_SUCCESS.equalsIgnoreCase(snapshot.getStatus())
+&& !STATUS_PARTIALLY_REFUNDED.equalsIgnoreCase(snapshot.getStatus())) {
+throw new IllegalStateException("Cannot refund payment in status: " + snapshot.getStatus());
+⋮----
+// SECURITY CHECK: Validate refund amount
+if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+throw new IllegalArgumentException("Refund amount must be greater than zero.");
+⋮----
+BigDecimal alreadyRefundedSnapshot = sumSuccessfulRefunds(snapshot.getId(), null);
+BigDecimal remainingSnapshot = snapshot.getAmount().subtract(alreadyRefundedSnapshot);
+if (request.getAmount().compareTo(remainingSnapshot) > 0) {
+throw new IllegalArgumentException("Security Violation: Refund amount (" + request.getAmount()
+⋮----
+boolean isFullRefundSnapshot = request.getAmount().compareTo(remainingSnapshot) == 0;
+⋮----
+// STEP 2: Call the payment gateway OUTSIDE any DB transaction (V-01/V-11 pattern: never
+// hold a DB connection/lock during an outbound HTTP call).
+VnPayRefundResult gatewayResult = GATEWAY_VNPAY.equalsIgnoreCase(snapshot.getPaymentMethod())
+? callVnPayRefundApi(snapshot, request.getAmount(), isFullRefundSnapshot, "admin")
+: null; // COD has no gateway call - handled as an offline confirmation
+final boolean moneyMoved = gatewayResult != null && gatewayResult.success();
+⋮----
+// STEP 3: Short, fine-grained transaction - re-validate under lock and persist the outcome.
+⋮----
+return tx.execute(status -> {
+Payment payment = paymentRepository.findByIdWithLock(request.getPaymentId())
+⋮----
+BigDecimal alreadyRefunded = sumSuccessfulRefunds(payment.getId(), null);
+BigDecimal remaining = payment.getAmount().subtract(alreadyRefunded);
+boolean statusStillRefundable = STATUS_SUCCESS.equalsIgnoreCase(payment.getStatus())
+|| STATUS_PARTIALLY_REFUNDED.equalsIgnoreCase(payment.getStatus());
+boolean amountStillValid = request.getAmount().compareTo(remaining) <= 0;
+⋮----
+// TC_PH5_REFUND_05: VNPay ĐÃ chuyển tiền nhưng kiểm tra lại dưới khóa thất bại (vd. admin khác
+// vừa hoàn xong). Không được ném lỗi làm mất dấu kết quả cổng: vẫn ghi Refund (kèm mã GD hoàn)
+// và đánh dấu cần đối soát, không đổi trạng thái Payment.
+Refund orphan = Refund.builder()
+⋮----
+.refundAmount(request.getAmount())
+.reason(request.getReason() + " | Cần đối soát: VNPay đã hoàn tiền nhưng Payment đang ở"
++ " trạng thái " + payment.getStatus() + " (còn hoàn được " + remaining + ")")
+.status(STATUS_SUCCESS)
+.gatewayRefundId(gatewayResult.gatewayTransactionNo())
+.completedAt(LocalDateTime.now())
+⋮----
+refundRepository.save(orphan);
+log.error("Refund for payment {} succeeded at VNPay (txn {}) but local re-check failed "
++ "(status={}, remaining={}). Recorded for reconciliation.", payment.getId(),
+gatewayResult.gatewayTransactionNo(), payment.getStatus(), remaining);
+return toRefundResponse(payment, orphan,
+⋮----
+throw new IllegalStateException("Cannot refund payment in status: " + payment.getStatus());
+⋮----
+boolean isFullRefund = request.getAmount().compareTo(remaining) == 0;
+⋮----
+.reason(request.getReason())
+⋮----
+applyGatewayResult(payment, refund, isFullRefund, gatewayResult);
+return toRefundResponse(payment, refund, refundResultMessage(refund, gatewayResult));
+⋮----
+private RefundResponse toRefundResponse(Payment payment, Refund refund, String message) {
+String status = refund.getStatus();
+if (STATUS_PENDING.equalsIgnoreCase(status)) {
+⋮----
+return RefundResponse.builder()
+.refundId(refund.getId())
+⋮----
+.orderId(payment.getOrderId())
+.amount(refund.getRefundAmount())
+.status(status)
+.paymentStatus(payment.getStatus())
+.gatewayRefundId(refund.getGatewayRefundId())
+.message(message)
+⋮----
+private static String refundResultMessage(Refund refund, VnPayRefundResult gatewayResult) {
+if (STATUS_SUCCESS.equalsIgnoreCase(refund.getStatus())) {
+⋮----
+if (REFUND_STATUS_PENDING_MANUAL.equalsIgnoreCase(refund.getStatus())) {
+return "VNPay từ chối yêu cầu hoàn tiền (" + gatewayResult.message() + "). Cần xử lý thủ công.";
+⋮----
+private BigDecimal sumSuccessfulRefunds(Long paymentId, Long excludingRefundId) {
+return refundRepository.findByPaymentId(paymentId).stream()
+.filter(r -> STATUS_SUCCESS.equalsIgnoreCase(r.getStatus()))
+.filter(r -> excludingRefundId == null || !excludingRefundId.equals(r.getId()))
+.map(Refund::getRefundAmount)
+.reduce(BigDecimal.ZERO, BigDecimal::add);
+⋮----
+/**
+     * Persists the outcome of a refund attempt (gatewayResult == null means COD, which has no
+     * gateway call and is treated as an offline cash confirmation). Only publishes
+     * RefundCompletedEvent when money has genuinely moved - a failed/rejected gateway call must
+     * never be reported to the rest of the system as a completed refund.
+     */
+private void applyGatewayResult(Payment payment, Refund refund, boolean isFullRefund,
+⋮----
+refund.setStatus(STATUS_SUCCESS);
+refund.setCompletedAt(LocalDateTime.now());
+} else if (gatewayResult.success()) {
+⋮----
+refund.setGatewayRefundId(gatewayResult.gatewayTransactionNo());
+⋮----
+} else if (gatewayResult.retryable()) {
+// Transient/network failure - leave as PENDING so the processPendingRefunds
+// scheduler retries it automatically on its next run.
+refund.setStatus(STATUS_PENDING);
+refund.setReason(refund.getReason() + " | Retry pending: " + gatewayResult.message());
+⋮----
+// VNPAY explicitly rejected the refund - automatic retries would not help.
+refund.setStatus(REFUND_STATUS_PENDING_MANUAL);
+refund.setReason(refund.getReason() + " | Needs manual review: " + gatewayResult.message());
+⋮----
+payment.setStatus(isFullRefund ? STATUS_REFUNDED : STATUS_PARTIALLY_REFUNDED);
+⋮----
+publishPaymentEvent("RefundCompletedEvent", payment, refund.getRefundAmount(),
+"Refund completed for: " + refund.getReason());
+⋮----
+private VnPayRefundResult callVnPayRefundApi(Payment payment, BigDecimal refundAmount, boolean isFullRefund,
+⋮----
+String requestId = UUID.randomUUID().toString();
+⋮----
+// VNPAY transaction type: "02" = full refund, "03" = partial refund
+⋮----
+String txnRef = payment.getTxnRef();
+BigDecimal vnpAmount = refundAmount.multiply(BigDecimal.valueOf(100));
+String amount = String.valueOf(vnpAmount.longValue());
+String transactionNo = payment.getGatewayTxnId() != null ? payment.getGatewayTxnId() : "";
+⋮----
+DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+LocalDateTime originalTxnDate = payment.getPaidAt() != null ? payment.getPaidAt() : payment.getCreatedAt();
+String transactionDate = originalTxnDate.format(formatter);
+String createDate = LocalDateTime.now().format(formatter);
+⋮----
+String orderInfo = "Hoan tien don hang " + payment.getOrderId();
+⋮----
+// Signature per VNPAY "Hoan tra giao dich" (refund) spec:
+// RequestId|Version|Command|TmnCode|TransactionType|TxnRef|Amount|TransactionNo|TransactionDate|CreateBy|CreateDate|IpAddr|OrderInfo
+⋮----
+String secureHash = hmacSha512(vnpHashSecret, hashData);
+⋮----
+requestBody.put("vnp_RequestId", requestId);
+requestBody.put("vnp_Version", version);
+requestBody.put("vnp_Command", command);
+requestBody.put("vnp_TmnCode", vnpTmnCode);
+requestBody.put("vnp_TransactionType", transactionType);
+requestBody.put("vnp_TxnRef", txnRef);
+requestBody.put("vnp_Amount", amount);
+requestBody.put("vnp_TransactionNo", transactionNo);
+requestBody.put("vnp_CreateBy", createdBy);
+requestBody.put("vnp_OrderInfo", orderInfo);
+requestBody.put("vnp_TransactionDate", transactionDate);
+requestBody.put("vnp_CreateDate", createDate);
+requestBody.put("vnp_IpAddr", ipAddr);
+requestBody.put("vnp_SecureHash", secureHash);
+⋮----
+log.info("Sending refund request to VNPAY for txnRef: {}, amount: {}", txnRef, refundAmount);
+Map<?, ?> response = standardRestTemplate.postForObject(vnpQueryUrl, requestBody, Map.class);
+log.info("Received refund response from VNPAY: {}", response);
+⋮----
+return new VnPayRefundResult(false, true, null, "No response from VNPAY");
+⋮----
+String responseCode = String.valueOf(response.get("vnp_ResponseCode"));
+String message = String.valueOf(response.get("vnp_Message"));
+⋮----
+String gatewayTxnNo = response.get("vnp_TransactionNo") != null
+? String.valueOf(response.get("vnp_TransactionNo"))
+⋮----
+return new VnPayRefundResult(true, false, gatewayTxnNo, message);
+⋮----
+// 91 = transaction not found (can happen on lag/misconfig), 99 = unknown/other error -
+// treat as possibly transient and let the scheduler retry. Everything else (e.g. 94 =
+// request already processed, 95 = txn not eligible) is a definitive rejection.
+boolean retryable = "91".equals(responseCode) || "99".equals(responseCode);
+return new VnPayRefundResult(false, retryable, null,
+⋮----
+log.error("Failed to call VNPAY refund API for txnRef: {}", payment.getTxnRef(), e);
+return new VnPayRefundResult(false, true, null, "Exception calling VNPAY refund API: " + e.getMessage());
+⋮----
+public Page<PaymentResponse> getAllPayments(Pageable pageable) {
+return paymentRepository.findAll(pageable)
+.map(p -> PaymentResponse.builder()
+.id(p.getId())
+.orderId(p.getOrderId())
+.amount(p.getAmount())
+.paymentMethod(p.getPaymentMethod())
+.status(p.getStatus())
+.transactionNo(p.getTxnRef())
+.gatewayResponse(p.getGatewayResponse())
+.paidAt(p.getPaidAt())
+.createdAt(p.getCreatedAt())
+⋮----
+public PaymentResponse getPaymentByOrderId(Long orderId, String callerUserId, boolean isAdminOrStaff) {
+Payment p = paymentRepository.findByOrderId(orderId)
+.orElseThrow(() -> new IllegalArgumentException("Payment not found for order ID: " + orderId));
+⋮----
+// SECURITY: Prevent IDOR - only the owning user or an admin/staff may view this payment
+if (!isAdminOrStaff && (callerUserId == null || !callerUserId.equalsIgnoreCase(p.getUserId()))) {
+throw new AccessDeniedException("You do not have permission to view this payment.");
+⋮----
+return PaymentResponse.builder()
+⋮----
+public PaymentStatusResponse getPaymentStatus(Long orderId, String callerUserId, boolean isAdminOrStaff) {
+// Trạng thái đơn bên order-service (best-effort, ngoài transaction): dùng để kiểm tra chủ đơn khi
+// chưa có Payment và để biết khách còn được thanh toán lại hay không.
+⋮----
+Map<?, ?> orderData = fetchOrderSummary(orderId);
+orderStatus = (String) orderData.get("status");
+orderUserId = (String) orderData.get("userId");
+⋮----
+log.warn("Could not load order summary for payment status of order {}: {}", orderId, e.getMessage());
+⋮----
+Optional<Payment> paymentOpt = paymentRepository.findByOrderId(orderId);
+String ownerId = paymentOpt.map(Payment::getUserId).orElse(orderUserId);
+if (ownerId == null && paymentOpt.isEmpty()) {
+throw new IllegalArgumentException("Không tìm thấy đơn hàng/thanh toán cho đơn #" + orderId);
+⋮----
+// SECURITY: chống IDOR - chỉ chủ đơn hoặc admin/staff được xem.
+if (!isAdminOrStaff && (callerUserId == null || ownerId == null || !callerUserId.equalsIgnoreCase(ownerId))) {
+⋮----
+boolean orderAwaitingPayment = "PENDING".equalsIgnoreCase(orderStatus)
+|| "AWAITING_PAYMENT".equalsIgnoreCase(orderStatus);
+⋮----
+if (paymentOpt.isEmpty()) {
+return PaymentStatusResponse.builder()
+.orderId(orderId)
+.orderStatus(orderStatus)
+.paymentStatus("NOT_INITIATED")
+.result("NOT_INITIATED")
+.message("Đơn hàng chưa được khởi tạo thanh toán.")
+.canRetry(orderAwaitingPayment)
+.canSwitchToCod(orderAwaitingPayment)
+.codMaxAmount(codMaxAmount)
+⋮----
+Payment p = paymentOpt.get();
+String st = p.getStatus() == null ? STATUS_PENDING : p.getStatus().toUpperCase(Locale.ROOT);
+⋮----
+message = "ORDER_CANCELLED".equalsIgnoreCase(p.getFailureCode())
+⋮----
+// Các lựa chọn tiếp theo (thanh toán lại / đổi COD) do canRetry, canSwitchToCod quyết định.
+: "Thanh toán không thành công" + vnPayFailureReason(p.getFailureCode()) + ".";
+⋮----
+message = STATUS_REFUNDED.equals(st) ? "Giao dịch đã được hoàn tiền." : "Giao dịch đã được hoàn một phần.";
+⋮----
+message = METHOD_COD.equalsIgnoreCase(p.getPaymentMethod())
+⋮----
+boolean paymentRetryable = STATUS_FAILED.equals(st) || STATUS_EXPIRED.equals(st)
+|| (STATUS_PENDING.equals(st) && GATEWAY_VNPAY.equalsIgnoreCase(p.getPaymentMethod()));
+⋮----
+boolean canSwitchToCod = canRetry && p.getAmount() != null && p.getAmount().compareTo(codMaxAmount) <= 0;
+⋮----
+.paymentId(p.getId())
+⋮----
+.paymentStatus(st)
+.result(result)
+.failureCode(p.getFailureCode())
+⋮----
+.canRetry(canRetry)
+.canSwitchToCod(canSwitchToCod)
+⋮----
+public PaymentConfigResponse getPaymentConfig() {
+return PaymentConfigResponse.builder()
+.supportedMethods(SUPPORTED_METHODS)
+⋮----
+private static String vnPayFailureReason(String code) {
+if (code == null || code.isBlank()) {
+⋮----
+public void cancelExpiredPayments() {
+LocalDateTime cutoff = LocalDateTime.now().minusMinutes(paymentExpiryMinutes);
+// Hạn tính theo lượt khởi tạo gần nhất (bản ghi được dùng lại khi thanh toán lại).
+List<Payment> expiredPayments = paymentRepository.findExpiredAttempts(STATUS_PENDING, cutoff);
+⋮----
+// STEP 1: Query VNPAY OUTSIDE transaction to avoid holding DB connection during
+// network call
+⋮----
+if (GATEWAY_VNPAY.equalsIgnoreCase(p.getPaymentMethod())) {
+vnpStatus = checkVnPayTransactionStatus(p);
+⋮----
+// STEP 2: Short, fine-grained transaction for DB operations only
+tx.executeWithoutResult(status -> {
+// Re-fetch payment with write lock inside transaction
+Optional<Payment> lockOpt = paymentRepository.findByTxnRefWithLock(p.getTxnRef());
+if (lockOpt.isEmpty()) {
+⋮----
+Payment payment = lockOpt.get();
+⋮----
+// Re-verify status under lock
+⋮----
+log.info("Payment txnRef {} is no longer PENDING (currently {}). Skipping expiration.",
+payment.getTxnRef(), payment.getStatus());
+⋮----
+if (METHOD_COD.equalsIgnoreCase(payment.getPaymentMethod())) {
+log.info("Payment txnRef {} is COD. Skipping expiration.", payment.getTxnRef());
+⋮----
+// Process VNPAY status result
+if (GATEWAY_VNPAY.equalsIgnoreCase(payment.getPaymentMethod())) {
+if ("00".equals(finalVnpStatus)) {
+log.info(
+⋮----
+payment.getTxnRef());
+⋮----
+} else if ("01".equals(finalVnpStatus)) {
+⋮----
+} else if ("02".equals(finalVnpStatus) || "NOT_FOUND".equals(finalVnpStatus)) {
+⋮----
+finalVnpStatus, payment.getTxnRef());
+⋮----
+// Mark as expired and save PaymentFailedEvent to outbox (atomic with DB update)
+payment.setStatus(STATUS_EXPIRED);
+⋮----
+// Lượt thanh toán hết hạn không tự hủy đơn: đơn chỉ bị hủy khi hết hạn giữ hàng của đơn
+// (OrderExpiryScheduler bên order-service). Khách vẫn có thể thanh toán lại trước hạn đó.
+publishPaymentEvent("PaymentFailedEvent", payment, payment.getAmount(), "Payment session expired",
+Map.of("failureType", FAILURE_TYPE_ATTEMPT_EXPIRED, "retryable", true));
+⋮----
+log.error("Failed to publish PaymentFailedEvent for expired payment {}", payment.getTxnRef(), e);
+throw new RuntimeException("Failed to publish payment event", e);
+⋮----
+log.info("Payment reference {} has expired and is marked as EXPIRED.", payment.getTxnRef());
+⋮----
+private String checkVnPayTransactionStatus(Payment payment) {
+⋮----
+String transDate = attemptTime(payment).format(formatter);
+⋮----
+// Build signature hashData:
+// RequestId|Version|Command|TmnCode|TxnRef|TransDate|CreateDate|IpAddr|OrderInfo
+⋮----
+requestBody.put("vnp_TmnCode", tmnCode);
+⋮----
+requestBody.put("vnp_TransDate", transDate);
+⋮----
+log.info("Sending QueryDR request to VNPAY for txnRef: {}", txnRef);
+⋮----
+log.info("Received QueryDR response from VNPAY: {}", response);
+⋮----
+String responseCode = (String) response.get("vnp_ResponseCode");
+String transactionStatus = (String) response.get("vnp_TransactionStatus");
+⋮----
+return transactionStatus; // returns "00" (success), "01" (incomplete), "02" (failed), etc.
+} else if ("91".equals(responseCode)) {
+⋮----
+log.error("Failed to query VNPAY transaction status for txnRef: {}", payment.getTxnRef(), e);
+⋮----
+private void saveWebhookLog(String rawPayload, boolean signatureValid, boolean processed) {
+WebhookLog log = WebhookLog.builder()
+.gateway(GATEWAY_VNPAY)
+.rawPayload(rawPayload)
+.signatureValid(signatureValid)
+.processed(processed)
+⋮----
+webhookLogRepository.save(log);
+⋮----
+private String buildVnPayUrl(Payment payment, String txnRef, String ipAddress, LocalDateTime orderDeadline) {
+⋮----
+vnpParams.put("vnp_Version", "2.1.0");
+vnpParams.put("vnp_Command", "pay");
+vnpParams.put("vnp_TmnCode", vnpTmnCode);
+⋮----
+// VNPAY uses amount in cents/VND multiplied by 100
+BigDecimal vnpAmount = payment.getAmount().multiply(BigDecimal.valueOf(100));
+vnpParams.put("vnp_Amount", String.valueOf(vnpAmount.longValue()));
+⋮----
+vnpParams.put("vnp_CurrCode", "VND");
+vnpParams.put("vnp_TxnRef", txnRef);
+vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + payment.getOrderId());
+vnpParams.put("vnp_OrderType", "other");
+vnpParams.put("vnp_Locale", "vn");
+vnpParams.put("vnp_ReturnUrl", vnpReturnUrl);
+⋮----
+// Sanitize client IP to ensure a valid IPv4 address is used
+⋮----
+if (clientIp == null || clientIp.contains(":") || clientIp.equals("0:0:0:0:0:0:0:1")) {
+⋮----
+vnpParams.put("vnp_IpAddr", clientIp);
+⋮----
+LocalDateTime now = LocalDateTime.now();
+⋮----
+vnpParams.put("vnp_CreateDate", now.format(formatter));
+LocalDateTime expireAt = now.plusMinutes(paymentExpiryMinutes);
+if (orderDeadline != null && orderDeadline.isBefore(expireAt)) {
+// Không cho URL VNPay sống lâu hơn hạn giữ hàng của đơn (đơn hết hạn sẽ bị hủy).
+⋮----
+vnpParams.put("vnp_ExpireDate", expireAt.format(formatter));
+⋮----
+StringBuilder hashData = new StringBuilder();
+StringBuilder query = new StringBuilder();
+Iterator<Map.Entry<String, String>> itr = vnpParams.entrySet().iterator();
+⋮----
+// hashData: raw key + standard URLEncoder value (VNPay official sample spec)
+String encodedValue = URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8);
+hashData.append(entry.getKey());
+hashData.append('=');
+hashData.append(encodedValue);
+⋮----
+// query string: encoded key + encoded value (for URL safety)
+query.append(URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8));
+query.append('=');
+query.append(encodedValue);
+⋮----
+query.append('&');
+hashData.append('&');
+⋮----
+String secureHash = hmacSha512(vnpHashSecret, hashData.toString());
+return vnpPayUrl + "?" + query.toString() + "&vnp_SecureHash=" + secureHash;
+⋮----
+private String hmacSha512(String key, String data) {
+⋮----
+Mac sha512Hmac = Mac.getInstance("HmacSHA512");
+SecretKeySpec secretKey = new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA512");
+sha512Hmac.init(secretKey);
+byte[] bytes = sha512Hmac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+⋮----
+StringBuilder uuid = new StringBuilder();
+⋮----
+String hex = Integer.toHexString(0xff & b);
+if (hex.length() == 1)
+uuid.append('0');
+uuid.append(hex);
+⋮----
+return uuid.toString();
+⋮----
+log.error("Failed to generate HMAC SHA512 hash: {}", e.getMessage());
+throw new RuntimeException("Hash generation error");
+⋮----
+public void initiateAutoRefund(Long orderId) {
+// Use pessimistic write lock to prevent concurrent duplicate refunds
+Optional<Payment> paymentOpt = paymentRepository.findByOrderIdWithLock(orderId);
+if (paymentOpt.isPresent()) {
+Payment payment = paymentOpt.get();
+if (STATUS_SUCCESS.equalsIgnoreCase(payment.getStatus())
+|| STATUS_PARTIALLY_REFUNDED.equalsIgnoreCase(payment.getStatus())) {
+// IDEMPOTENCY (đang giữ khóa ghi trên payment): chỉ hoàn phần CÒN LẠI, trừ cả các yêu cầu
+// hoàn đang chờ. Đơn đã hoàn một phần lúc đang giao rồi bị hoàn hàng vẫn được hoàn nốt.
+BigDecimal alreadyCovered = refundRepository.findByPaymentId(payment.getId()).stream()
+.filter(r -> STATUS_SUCCESS.equalsIgnoreCase(r.getStatus())
+|| STATUS_PENDING.equalsIgnoreCase(r.getStatus()))
+⋮----
+BigDecimal remaining = payment.getAmount().subtract(alreadyCovered);
+if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+log.warn("Payment ID {} already fully refunded/refunding. Skipping duplicate initiateAutoRefund.",
+payment.getId());
+⋮----
+log.info("Order ID {} cancelled/returned: refunding remaining {} of payment {} (status {}).",
+orderId, remaining, payment.getId(), payment.getStatus());
+⋮----
+.refundAmount(remaining)
+.reason("Auto-refund: Order cancelled/returned")
+⋮----
+} else if (STATUS_PENDING.equalsIgnoreCase(payment.getStatus())) {
+log.info("Payment for Order ID {} was PENDING. Marking payment as FAILED...", orderId);
+⋮----
+payment.setFailureCode("ORDER_CANCELLED");
+⋮----
+log.info("Payment for Order ID {} is in status {}. Skipping refund/cancellation.", orderId,
+payment.getStatus());
+⋮----
+log.info("No payment record found for Order ID {}. Skipping refund.", orderId);
+⋮----
+public void processPendingRefunds() {
+List<Refund> pendingRefunds = refundRepository.findByStatus(STATUS_PENDING);
+if (pendingRefunds.isEmpty()) {
+⋮----
+log.info("Found {} pending refunds to process", pendingRefunds.size());
+⋮----
+// STEP 1: Read-only snapshot + gateway call OUTSIDE any DB transaction.
+Optional<Payment> paymentOpt = paymentRepository.findById(refund.getPaymentId());
+⋮----
+log.warn("Payment {} not found for pending refund {}. Skipping.", refund.getPaymentId(),
+refund.getId());
+⋮----
+Payment paymentSnapshot = paymentOpt.get();
+BigDecimal alreadyRefundedSnapshot = sumSuccessfulRefunds(paymentSnapshot.getId(), refund.getId());
+boolean isFullRefundSnapshot = refund.getRefundAmount()
+.compareTo(paymentSnapshot.getAmount().subtract(alreadyRefundedSnapshot)) >= 0;
+⋮----
+VnPayRefundResult gatewayResult = GATEWAY_VNPAY.equalsIgnoreCase(paymentSnapshot.getPaymentMethod())
+? callVnPayRefundApi(paymentSnapshot, refund.getRefundAmount(), isFullRefundSnapshot,
+⋮----
+// STEP 2: Short, fine-grained transaction for DB writes only.
+⋮----
+// Re-fetch with pessimistic write lock to serialize access
+Optional<Refund> freshRefundOpt = refundRepository.findByIdWithLock(refund.getId());
+if (freshRefundOpt.isEmpty()) {
+log.info("Refund ID {} not found. Skipping.", refund.getId());
+⋮----
+Refund freshRefund = freshRefundOpt.get();
+if (!STATUS_PENDING.equalsIgnoreCase(freshRefund.getStatus())) {
+log.info("Refund ID {} already processed by another instance (status={}). Skipping.",
+refund.getId(), freshRefund.getStatus());
+⋮----
+Payment payment = paymentRepository.findByIdWithLock(freshRefund.getPaymentId())
+.orElseThrow(() -> new RuntimeException("Payment record not found"));
+⋮----
+BigDecimal alreadyRefunded = sumSuccessfulRefunds(payment.getId(), freshRefund.getId());
+boolean isFullRefund = freshRefund.getRefundAmount()
+.compareTo(payment.getAmount().subtract(alreadyRefunded)) >= 0;
+⋮----
+applyGatewayResult(payment, freshRefund, isFullRefund, gatewayResult);
+⋮----
+log.info("Refund ID {} for Payment ID {} processed with result status {}", freshRefund.getId(),
+payment.getId(), freshRefund.getStatus());
+⋮----
+log.error("Failed to process refund ID: {}", refund.getId(), e);
+⋮----
+private void publishPaymentEvent(String eventType, Payment payment, BigDecimal amount, String info) {
+publishPaymentEvent(eventType, payment, amount, info, Map.of());
+⋮----
+private void publishPaymentEvent(String eventType, Payment payment, BigDecimal amount, String info,
+⋮----
+event.put("eventId", UUID.randomUUID().toString());
+event.put("eventType", eventType);
+event.put("timestamp", LocalDateTime.now().toString());
+event.put("orderId", payment.getOrderId());
+event.put("paymentId", payment.getId());
+event.put("userId", payment.getUserId());
+event.put("email", payment.getEmail());
+event.put("amount", amount);
+event.put("message", info);
+⋮----
+String message = objectMapper.writeValueAsString(event);
+⋮----
+// V-10 FIX: Use Outbox Pattern instead of direct Kafka publish
+// This ensures atomicity between DB write and event publish via Debezium CDC
+OutboxEvent outboxEvent = OutboxEvent.builder()
+.aggregateId(String.valueOf(payment.getId()))
+.aggregateType("Payment")
+.eventType(eventType)
+.payload(message)
+.published(false)
+⋮----
+outboxEventRepository.save(outboxEvent);
+⋮----
+log.info("Successfully saved {} to outbox for Debezium CDC", eventType);
+⋮----
+log.error("Failed to save payment event to outbox", e);
+throw new RuntimeException("Failed to save payment event to outbox. Rolling back database transaction.", e);
+
+================
+File: service/PaymentService.java
+================
+public interface PaymentService {
+PaymentInitiateResponse initiatePayment(PaymentInitiateRequest request);
+String verifyVnPayCallback(Map<String, String> queryParams);
+RefundResponse processRefund(RefundRequest request);
+void cancelExpiredPayments();
+void initiateAutoRefund(Long orderId);
+void processPendingRefunds();
+Page<PaymentResponse> getAllPayments(Pageable pageable);
+PaymentResponse getPaymentByOrderId(Long orderId, String callerUserId, boolean isAdminOrStaff);
+⋮----
+/** Trạng thái thanh toán thật (theo DB) của đơn - chỉ chủ đơn hoặc admin/staff. */
+PaymentStatusResponse getPaymentStatus(Long orderId, String callerUserId, boolean isAdminOrStaff);
+⋮----
+PaymentConfigResponse getPaymentConfig();
+
+
+
+================================================================
+End of Codebase
+================================================================

@@ -1,0 +1,82 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+
+!pragma useVerticalIf on
+skinparam wrapWidth 230
+title HỦY ĐƠN — XỬ LÝ THANH TOÁN TỰ ĐỘNG\nLuồng nội bộ, không thêm UC Hoàn tiền vào hình tổng
+caption Nhánh tự động sau OrderCancelledEvent; chỉ hoàn nếu còn khoản cần hoàn.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Order / Kafka|
+start
+:OrderCancelledEvent sau hủy trước giao\nhoặc sau xác nhận nhận hàng hoàn;
+|Payment-service|
+:OrderKafkaConsumer gọi initiateAutoRefund(orderId);\ntransaction khóa Payment theo orderId;
+if (Có Payment?) then (không)
+  :Bỏ qua, không có giao dịch cần xử lý;
+  stop
+endif
+if (Payment PENDING?) then (có)
+  :Ghi FAILED, failureCode=ORDER_CANCELLED;\nkhông tạo khoản hoàn;
+  stop
+endif
+if (SUCCESS hoặc PARTIALLY_REFUNDED?) then (không)
+  :Bỏ qua trạng thái không cần tạo yêu cầu mới;\nREFUNDED / REFUND_PENDING không tạo thêm;
+  stop
+endif
+:Tính khoản còn lại: amount trừ tổng Refund\nSUCCESS hoặc PENDING đã bao phủ;
+if (Còn khoản cần hoàn?) then (không)
+  :Bỏ qua để tránh tạo trùng;
+  stop
+endif
+:Cùng transaction: Payment=REFUND_PENDING;\nRefund(PENDING) cho phần còn lại; commit;
+|PaymentScheduler / Payment-service|
+:Mỗi phút, nếu lấy được khóa Redis:\nđọc các Refund PENDING;
+:Đọc Payment / tổng đã hoàn;\nxử lý từng yêu cầu;
+if (Payment.method=VNPAY?) then (có)
+  :Gọi VNPay refund ngoài transaction DB;\nnhận kết quả cổng;
+else (COD)
+  :Không gọi cổng; ghi nhận khoản hoàn ngoài hệ thống;
+endif
+:Transaction ngắn: khóa Refund; nếu vẫn PENDING,\nkhóa Payment và kiểm tra số đã hoàn mới nhất;
+if (Hoàn thành công / ghi nhận COD?) then (có)
+  :Refund=SUCCESS, completedAt;\nPayment=REFUNDED hoặc PARTIALLY_REFUNDED;\nOutbox RefundCompletedEvent cùng transaction;
+elseif (Lỗi tạm thời / chưa rõ?) then (có)
+  :Giữ Refund PENDING để worker thử lại;\nkhông báo đã hoàn thành;
+else (Cổng từ chối)
+  :Refund=PENDING_MANUAL; giữ Payment;\nkhông tự thử lại khoản này;
+endif
+|Payment-service|
+:Lưu kết quả để API tra cứu đọc lại khi có yêu cầu;
+stop
+legend bottom
+  Không có bước STAFF gọi API refund hoặc duyệt hoàn trong luồng này.
+  OrderReturningEvent chưa kích hoạt hoàn; phải nhận lại hàng hoàn và phát OrderCancelledEvent.
+  Worker có thể chạy sau HTTP hủy đơn. Hoàn tiền không đổi Order.status hoặc tự hủy đơn.
+  COD chỉ được code ghi nhận hoàn; không có giao dịch chuyển tiền thực tế qua cổng.
+  Hoàn tiền do ADMIN thao tác riêng: xem thư mục bo-tro/thanh-toan.
+endlegend
+@enduml

@@ -19,7 +19,9 @@ services:
     volumes:
       - mariadb_data:/var/lib/mysql
     networks:
-      - ecommerce-network
+      ecommerce-network:
+        aliases:
+          - infra-mariadb
     restart: always
 
   mongodb:
@@ -30,7 +32,9 @@ services:
     volumes:
       - mongo_data:/data/db
     networks:
-      - ecommerce-network
+      ecommerce-network:
+        aliases:
+          - infra-mongodb
     restart: always
 
   redis:
@@ -39,7 +43,9 @@ services:
     ports:
       - "6379:6379"
     networks:
-      - ecommerce-network
+      ecommerce-network:
+        aliases:
+          - infra-redis
     restart: always
 
   kafka:
@@ -101,10 +107,6 @@ services:
     container_name: local-debezium-init
     depends_on:
       debezium-connect:
-        condition: service_healthy
-      order-service:
-        condition: service_healthy
-      payment-service:
         condition: service_healthy
     networks:
       - ecommerce-network
@@ -206,7 +208,9 @@ services:
     volumes:
       - es_data:/usr/share/elasticsearch/data
     networks:
-      - ecommerce-network
+      ecommerce-network:
+        aliases:
+          - infra-elasticsearch
     restart: always
 
   minio:
@@ -258,6 +262,8 @@ services:
     container_name: eureka-server
     ports:
       - "8761:8761"
+    environment:
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Xms64m -Xmx256m -XX:+UseSerialGC
     networks:
       - ecommerce-network
     healthcheck:
@@ -285,7 +291,7 @@ services:
       - KEYCLOAK_ISSUER_URI=http://localhost:8083/realms/ecommerce-realm
       - KEYCLOAK_SERVER_URL=http://keycloak:8080
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://keycloak:8080/realms/ecommerce-realm/protocol/openid-connect/certs
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms64m -Xmx256m -XX:+UseSerialGC
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-dev-internal-api-key}
 
     depends_on:
@@ -314,12 +320,15 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx384m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
     networks:
-      - ecommerce-network
+      ecommerce-network:
+        aliases:
+          - be-user-service
 
   product-service:
     build:
@@ -349,7 +358,8 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx512m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -379,7 +389,7 @@ services:
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - SHIPPING_WEBHOOK_SECRET=${SHIPPING_WEBHOOK_SECRET}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx384m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -414,7 +424,8 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx384m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -445,7 +456,8 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx384m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -476,7 +488,7 @@ services:
       - MAIL_USERNAME=${MAIL_USERNAME}
       - MAIL_PASSWORD=${MAIL_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms64m -Xmx256m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -502,7 +514,8 @@ services:
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - KEYCLOAK_ADMIN_CLIENT_SECRET=${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms128m -Xmx512m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -529,7 +542,7 @@ services:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - KEYCLOAK_ISSUER_URI=http://localhost:8083/realms/ecommerce-realm
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://keycloak:8080/realms/ecommerce-realm/protocol/openid-connect/certs
-      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
+      - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xms64m -Xmx256m -XX:+UseSerialGC
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -537,41 +550,41 @@ services:
       - ecommerce-network
 
   # =============================================================================
-  # UI TOOLS (Redis Insight, Kafka UI, Kibana)
+  # UI TOOLS (Redis Insight, Kafka UI, Kibana) - Tắt để tiết kiệm RAM
   # =============================================================================
-  redis-insight:
-    image: redis/redisinsight:latest
-    container_name: local-redis-insight
-    ports:
-      - "5540:5540"
-    networks:
-      - ecommerce-network
-    restart: always
+  # redis-insight:
+  #   image: redis/redisinsight:latest
+  #   container_name: local-redis-insight
+  #   ports:
+  #     - "5540:5540"
+  #   networks:
+  #     - ecommerce-network
+  #   restart: always
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui:latest
-    container_name: local-kafka-ui
-    ports:
-      - "8090:8080"
-    environment:
-      - KAFKA_CLUSTERS_0_NAME=local
-      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
-      - KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME=debezium
-      - KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS=http://debezium-connect:8083
-    networks:
-      - ecommerce-network
-    restart: always
+  # kafka-ui:
+  #   image: provectuslabs/kafka-ui:latest
+  #   container_name: local-kafka-ui
+  #   ports:
+  #     - "8090:8080"
+  #   environment:
+  #     - KAFKA_CLUSTERS_0_NAME=local
+  #     - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+  #     - KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME=debezium
+  #     - KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS=http://debezium-connect:8083
+  #   networks:
+  #     - ecommerce-network
+  #   restart: always
 
-  kibana:
-    image: docker.elastic.co/kibana/kibana:8.10.2
-    container_name: local-kibana
-    ports:
-      - "5601:5601"
-    environment:
-      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-    networks:
-      - ecommerce-network
-    restart: always
+  # kibana:
+  #   image: docker.elastic.co/kibana/kibana:8.10.2
+  #   container_name: local-kibana
+  #   ports:
+  #     - "5601:5601"
+  #   environment:
+  #     - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+  #   networks:
+  #     - ecommerce-network
+  #   restart: always
 
 volumes:
   mariadb_data:

@@ -1,0 +1,93 @@
+@startuml
+' Sơ đồ Use Case phân rã — Phân hệ Quản lý Sản phẩm (product-service)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+
+skinparam usecaseBackgroundColor #7ACFF5
+skinparam usecaseBorderColor #000000
+skinparam usecaseBorderThickness 1.2
+skinparam usecaseFontStyle bold
+
+skinparam actorBackgroundColor #7ACFF5
+skinparam actorBorderColor #000000
+skinparam actorFontStyle bold
+
+actor "Khách vãng lai" as Guest
+actor "Khách hàng" as Customer
+actor "Nhân viên" as Staff
+actor "Quản trị viên" as Admin
+
+Customer -up-|> Guest
+Admin -up-|> Staff
+
+rectangle "Phân hệ Quản lý Sản phẩm & Danh mục (Product & Catalog)" {
+
+  package "Duyệt & Tra cứu sản phẩm (Public)" {
+    usecase "Xem cây danh mục" as UC_P1
+    usecase "Xem thương hiệu\n(theo danh mục / slug)" as UC_P2
+    usecase "Xem danh sách sản phẩm\n(phân trang & bộ lọc)" as UC_P3
+    usecase "Xem chi tiết sản phẩm\n(thông số & biến thể SKU)" as UC_P4
+    usecase "Tìm kiếm sản phẩm" as UC_P5
+    usecase "Xem đánh giá & nhận xét" as UC_P6
+  }
+
+  package "Tương tác Khách hàng" {
+    usecase "Quản lý danh sách yêu thích\n(Wishlist)" as UC_P7
+    usecase "Gửi đánh giá & bình luận\n(kèm hình ảnh thực tế)" as UC_P8
+    usecase "Xem lịch sử đánh giá của tôi" as UC_P9
+  }
+
+  package "Quản trị Danh mục & Sản phẩm (Back-office)" {
+    usecase "Thêm mới sản phẩm\n(kèm upload ảnh MinIO)" as UC_P10
+    usecase "Cập nhật thông tin sản phẩm\n(giá, mô tả, specs, SKU)" as UC_P11
+    usecase "Quản lý danh mục sản phẩm" as UC_P12
+    usecase "Quản lý thương hiệu" as UC_P13
+    usecase "Quản lý thuộc tính động\n(Dynamic Attributes)" as UC_P14
+    usecase "Phê duyệt & phản hồi đánh giá" as UC_P15
+    usecase "Xóa / Ẩn sản phẩm kinh doanh" as UC_P16
+  }
+
+  usecase "Kiểm tra điều kiện đã mua hàng" as UC_P8a
+  usecase "Xác thực tính duy nhất của Slug" as UC_P11a
+  usecase "Upload hình ảnh lên MinIO" as UC_Upload
+}
+
+Guest --> UC_P1
+Guest --> UC_P2
+Guest --> UC_P3
+Guest --> UC_P4
+Guest --> UC_P5
+Guest --> UC_P6
+
+Customer --> UC_P7
+Customer --> UC_P8
+Customer --> UC_P9
+
+Staff --> UC_P10
+Staff --> UC_P11
+Staff --> UC_P12
+Staff --> UC_P13
+Staff --> UC_P14
+Staff --> UC_P15
+
+Admin --> UC_P16
+
+UC_P8 ..> UC_P8a : <<include>>
+UC_P4 ..> UC_P6 : <<extend>>
+UC_P10 ..> UC_Upload : <<include>>
+UC_P11 ..> UC_P11a : <<include>>
+UC_P11 ..> UC_Upload : <<extend>>
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

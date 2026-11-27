@@ -1,0 +1,136 @@
+@startuml
+' Sơ đồ tuần tự thiết kế chi tiết (Design Sequence Diagram) — Thanh toán lại & Đổi sang phương thức COD
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 7 & 9.4)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+skinparam sequenceParticipantBackgroundColor #7ACFF5
+skinparam sequenceParticipantBorderColor #000000
+skinparam sequenceParticipantBorderThickness 1.2
+skinparam sequenceParticipantFontStyle bold
+skinparam sequenceActorBackgroundColor #7ACFF5
+skinparam sequenceActorBorderColor #000000
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #7ACFF5
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupBorderThickness 1.2
+skinparam sequenceGroupFontStyle bold
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam NoteFontStyle normal
+hide footbox
+autonumber
+
+title THIẾT KẾ TUẦN TỰ CHI TIẾT (DESIGN SEQUENCE DIAGRAM) — THANH TOÁN LẠI & ĐỔI PHƯƠNG THỨC COD
+
+actor "Khách hàng" as Customer
+boundary "OrderDetailPage\n(React View)" as View
+control "API Gateway /\nPaymentController" as Ctrl
+control "PaymentService\nImpl" as PaySvc
+control "OrderService\nImpl" as OrderSvc
+database "Redis Distributed\nLock & Cache" as Redis
+database "Payment DB /\nRepository" as PayDB
+participant "Cổng thanh toán\nVNPay Sandbox" as VNPay
+queue "Kafka Outbox\nEvent Broker" as Kafka
+
+Customer -> View : Mở chi tiết đơn hàng (sau khi thanh toán lỗi / hủy tại cổng)
+activate Customer
+activate View
+
+View -> Ctrl : GET /api/v1/payments/order/{orderId}/status (JWT)
+activate Ctrl
+
+Ctrl -> PaySvc : getPaymentStatus(orderId, userId)
+activate PaySvc
+
+PaySvc -> OrderSvc : GET /api/internal/orders/{id}/summary
+activate OrderSvc
+OrderSvc --> PaySvc : return OrderSummaryDto (owner, finalAmount, paymentDeadline, status)
+deactivate OrderSvc
+
+PaySvc -> PayDB : findByOrderId(orderId)
+activate PayDB
+PayDB --> PaySvc : return Payment
+deactivate PayDB
+
+PaySvc -> PaySvc : computeFlags(canRetry, canSwitchToCod)
+PaySvc --> Ctrl : return PaymentStatusResponse
+Ctrl --> View : HTTP 200 OK (PaymentStatusResponse)
+deactivate Ctrl
+
+View --> Customer : Hiển thị trạng thái đơn & nút "Thanh toán lại" / "Đổi sang COD"
+
+alt Khách hàng chọn "Thanh toán lại qua VNPay"
+  Customer -> View : Nhấn "Thanh toán lại qua VNPay"
+  View -> Ctrl : POST /api/v1/payments/order/{orderId}/retry {paymentMethod: "VNPAY"}
+  activate Ctrl
+  Ctrl -> PaySvc : retryPayment(orderId, request)
+
+  PaySvc -> Redis : SET payment:initiate:lock:{orderId} UUID NX EX 15s
+  activate Redis
+  Redis --> PaySvc : return lock acquired
+  deactivate Redis
+
+  PaySvc -> PayDB : update Payment(status = PENDING, attemptAt = now, txnRef mới)
+  activate PayDB
+  PayDB --> PaySvc : commit
+  deactivate PayDB
+
+  PaySvc -> PaySvc : buildVNPayUrl(mã hóa chữ ký bảo mật HMAC-SHA512)
+  PaySvc --> Ctrl : return PaymentInitiateResponse(paymentUrl)
+  Ctrl --> View : HTTP 200 OK (paymentUrl)
+  deactivate Ctrl
+
+  View -> VNPay : window.location.href = paymentUrl
+  Customer -> VNPay : Khách quét mã QR / Xác thực OTP thanh toán
+
+else Khách hàng chọn "Đổi sang phương thức COD"
+  Customer -> View : Nhấn "Đổi sang thanh toán COD"
+  View -> Ctrl : POST /api/v1/payments/order/{orderId}/retry {paymentMethod: "COD"}
+  activate Ctrl
+  Ctrl -> PaySvc : retryPayment(orderId, request)
+
+  PaySvc -> PaySvc : validateCodLimit(finalAmount <= 20.000.000đ)
+  PaySvc -> PayDB : update Payment(paymentMethod = "COD", status = "PENDING")
+  activate PayDB
+  PayDB --> PaySvc : commit
+  deactivate PayDB
+
+  PaySvc -> PayDB : saveOutboxEvent(PaymentCODConfirmedEvent)
+  activate PayDB
+  PayDB --> PaySvc : commit
+  deactivate PayDB
+
+  PaySvc --> Ctrl : return PaymentInitiateResponse(SUCCESS)
+  Ctrl --> View : HTTP 200 OK
+  deactivate Ctrl
+
+  View --> Customer : Hiển thị: Đã đổi sang COD thành công, đơn hàng đã được xác nhận!
+
+  PayDB ->> Kafka : Debezium CDC phát PaymentCODConfirmedEvent lên topic
+  Kafka ->> OrderSvc : PaymentKafkaConsumer nhận event
+  activate OrderSvc
+  OrderSvc -> OrderSvc : updateOrderStatus(orderId, "CONFIRMED")
+  deactivate OrderSvc
+end
+
+deactivate PaySvc
+deactivate View
+deactivate Customer
+
+legend bottom
+  Thiết kế Tuần tự chi tiết (Design Sequence Diagram) thể hiện đầy đủ các tầng kỹ thuật theo mã nguồn.
+  Tuân thủ chuẩn Mục 7 & 9.4 trong docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md.
+endlegend
+right footer Powered By Visual Paradigm Community Edition
+@enduml

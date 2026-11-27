@@ -1,5 +1,5 @@
 @startuml
-' Doi chieu source local ngay 06/11/2026; xem diagrams/DOI_CHIEU_2026-11-06.md.
+' Doi chieu source local ngay 24/11/2026; xem ../DOI_CHIEU_2026-11-24.md.
 skinparam backgroundColor white
 skinparam defaultFontName Arial
 skinparam defaultFontSize 14
@@ -36,7 +36,8 @@ skinparam sequenceMessageAlign center
 skinparam maxMessageSize 210
 hide footbox
 autonumber "<b>[000]"
-title THANH TOÁN — SEQUENCE VNPay / COD\nKhởi tạo, callback, kết quả chính thức và sự kiện bất đồng bộ
+title UC THANH TOÁN ĐƠN HÀNG — SEQUENCE VNPay / COD\nKhởi tạo, callback, kết quả chính thức và sự kiện bất đồng bộ
+caption Nội bộ Payment: initiate/retry, callback, đối soát và các event.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
 actor "Khách hàng" as Customer
 boundary "CheckoutPage /\nOrderDetailPage\norderApi" as Web
 box "payment-service — tầng ứng dụng" #EFF6FF
@@ -59,12 +60,21 @@ queue "Kafka\npayment-events" as Kafka #FEF3C7
 control "PaymentScheduler" as Scheduler
 
 note over Customer,Controller
-  Order đã được tạo. FE gửi request qua API Gateway.
+  Checkout: khách chọn / giữ phương thức trước khi tạo đơn.
+  Khi tạo đơn thành công, FE tự gửi initiate qua API Gateway.
+  Đây là hai tương tác HTTP, không khẳng định tiền đã thu xong.
   Controller ưu tiên userId/email từ JWT đã xác thực, bổ sung client IP.
   initiate và retry cùng gọi PaymentServiceImpl.initiatePayment().
 end note
 == 1. Khởi tạo mới / thử lại / đổi phương thức ==
-Customer -> Web : Chọn VNPAY hoặc COD
+alt Checkout lần đầu
+  ref over Customer,Web
+    dat-hang/03-sequence: chọn / giữ COD hoặc VNPay trước khi xác nhận;
+    POST checkout trả OrderResponse, FE tự gọi initiatePayment().
+  end ref
+else Thử lại trên đơn đã có, khi server cho phép
+  Customer -> Web : Bấm thanh toán lại / đổi phương thức
+end
 activate Web
 Web -> Controller : POST /api/v1/payments/initiate\nhoặc /order/{orderId}/retry\n{orderId, paymentMethod}, JWT
 activate Controller
@@ -306,6 +316,10 @@ end
 legend bottom
   ref chỉ rõ phần rút gọn; các service ngoài, CDC và consumer không cùng transaction payment-service.
   Các mũi tên SQL thể hiện thao tác persistence, không phải câu SQL Hibernate nguyên văn.
-  Chi tiết Admin processRefund và các giới hạn đối chiếu nằm trong DOI_CHIEU_2026-11-06.md.
+  Hoàn tự động sau hủy: 05-activity-hoan-tien / 06-sequence-hoan-tien.
+  API ADMIN refund riêng: tài liệu mở rộng trong bo-tro/thanh-toan.
+  Request hủy đơn của Khách hàng / Nhân viên: dat-hang/08-sequence-huy-don.
+  Actor và quyền tra cứu: 07-sequence-tra-cuu.
+  VNPay là thành phần hỗ trợ ở mức chi tiết; UC tổng không tách COD / VNPay thành UC con.
 endlegend
 @enduml

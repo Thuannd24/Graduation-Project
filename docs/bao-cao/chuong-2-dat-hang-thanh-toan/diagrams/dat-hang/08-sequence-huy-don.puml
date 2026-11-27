@@ -1,0 +1,140 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+skinparam sequenceParticipantBackgroundColor #BDE6F8
+skinparam sequenceParticipantBorderColor #365A73
+skinparam sequenceLifeLineBorderColor #94A3B8
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title UC HỦY ĐƠN HÀNG — SEQUENCE\nPOST /api/v1/orders/{id}/cancel
+caption Nội bộ hủy Order; nối consumer/worker Payment qua sự kiện, không chờ hoàn.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+actor "Khách hàng" as Customer
+actor "Nhân viên" as Staff
+boundary "OrderDetailPage / ProfilePage\nhoặc OrdersTab / orderApi" as Web
+participant "API Gateway" as Gateway
+control "OrderController" as Controller
+control "OrderServiceImpl" as Service
+entity "OrderRepository" as Orders
+entity "OrderItemRepository" as Items
+entity "OutboxEventRepository" as Outbox
+database "MariaDB\necommerce_order_db" as DB
+participant "promotion-service\nPromotionClient" as Promotion
+participant "user-service\nUserClient" as User
+queue "CDC / Kafka\norder-events" as Kafka
+alt Khách hàng tự hủy
+  Customer -> Web : Chọn đơn của mình, lý do; xác nhận hủy
+else Nhân viên hủy thay khách / hủy giao hàng
+  Staff -> Web : Chọn đơn, lý do; xác nhận hủy
+end
+Web -> Gateway : orderApi.cancelOrder(id, reasonCode, reason)\nPOST /api/v1/orders/{id}/cancel, JWT
+Gateway -> Controller : Thông tin người gọi đã xác thực + request
+Controller -> Controller : resolveUserId(); resolveRolesHeader()
+Controller -> Service : cancelOrder(id, callerId, email, roles, code, text)
+Service -> Service : Kiểm tra reasonCode; OTHER cần reason;\nreason tối đa 500 ký tự
+break Lý do không hợp lệ
+  Service --> Controller : BusinessRuleException
+  Controller --> Web : HTTP 400, không hủy
+end
+Service -> Orders : findById(orderId)
+Orders -> DB : SELECT order
+Orders --> Service : Order hoặc không có
+Service -> Service : Kiểm tra owner hoặc isAdminOrStaff(roles)
+break Không có Order / không đủ quyền
+  Service --> Controller : ResourceNotFoundException / AccessDeniedException
+  Controller --> Web : HTTP 404 / 403
+end
+note over Customer,Service
+  Trong phạm vi hình, role vận hành là STAFF; backend cũng chấp nhận ADMIN.
+  Đây không phải quy trình xin duyệt: một trong hai actor khởi xướng một lần hủy.
+end note
+alt Nhân viên và Order hiện tại SHIPPED
+  group TransactionTemplate — nhánh hủy giao hàng
+    Service -> Orders : findByIdForUpdate(orderId)
+    Orders -> DB : SELECT Order FOR UPDATE
+    Orders --> Service : Order mới nhất
+    Service -> Service : startReturn(): kiểm tra transition sang RETURNING
+    Service -> Orders : save(RETURNING, cancelReason, cancelledAt, cancelledBy)
+    Orders -> DB : UPDATE orders
+    Service -> Outbox : save(OrderReturningEvent)
+    Outbox -> DB : INSERT outbox_events
+  end
+  note over Service,Kafka
+    Không phát OrderCancelledEvent; chưa hoàn tồn / tiền.
+    Sau khi nhận hàng hoàn, confirmReturnReceived() mới phát sự kiện hủy.
+    Bước nhận hàng hoàn là ngữ cảnh vận hành ngoài UC đang mô tả.
+  end note
+else Hủy trước bàn giao vận chuyển
+  group TransactionTemplate — cancelBeforeShipping()
+    Service -> Orders : findByIdForUpdate(orderId)
+    Orders -> DB : SELECT Order FOR UPDATE
+    Orders --> Service : Order mới nhất
+    Service -> Service : Kiểm tra CUSTOMER_CANCELLABLE\nPENDING / AWAITING_PAYMENT / CONFIRMED
+    break Trạng thái không hợp lệ
+      Service --> Controller : InvalidOrderStateException, rollback
+      Controller --> Web : HTTP 400
+    end
+    Service -> Orders : save(CANCELLED và thông tin hủy)
+    Orders -> DB : UPDATE orders
+    Service -> Items : findByOrderId(orderId)
+    Items -> DB : SELECT order_items
+    Items --> Service : Item dùng trong cancellation payload
+    Service -> Outbox : saveOrderCancelledEvent()\nOrderCancelledEvent mang danh tính CHỦ ĐƠN
+    Outbox -> DB : INSERT outbox_events
+    note over Orders,DB : Trạng thái và sự kiện commit cùng transaction; lỗi Outbox rollback cả hai.
+  end
+  Service -> Promotion : returnVoucherForOrder(orderId)\nrelease rồi restore theo helper
+  Service -> User : refundPointsForOrder(order)\nget profile và hoàn theo orderId
+  ref over Service,DB
+    Các helper bù trừ bắt lỗi và thử lưu CompensationTask để retry.
+    Các cuộc gọi này sau commit; không rollback Order đã hủy thành công.
+  end ref
+end
+note over Service,DB
+  Exception tại bước nào dừng interaction tại đó.
+  Lỗi DB/Outbox trong transaction rollback; lỗi xử lý sau commit
+  không tự phục hồi trạng thái trước hủy. Nhánh lỗi trả qua GlobalExceptionHandler.
+end note
+Service -> Orders : findById(orderId)
+Orders --> Service : Order sau xử lý
+Service -> Items : findByOrderId(orderId)
+Items --> Service : Item của đơn
+Service --> Controller : convertToResponse(order, items)
+Controller --> Web : ApiResponse.success(OrderResponse)
+Web -> Web : Cập nhật danh sách / chi tiết đơn
+opt Outbox đã commit, có thể được xử lý trước hoặc sau HTTP response
+  DB ->> Kafka : CDC phát OrderCancelledEvent / OrderReturningEvent
+  ref over Service,Kafka
+    Chỉ OrderCancelledEvent kích hoạt đường hoàn kho / hoàn tiền này.
+    Payment OrderKafkaConsumer.initiateAutoRefund(): xem thanh-toan/06-sequence-hoan-tien.
+    RefundCompletedEvent không tự hủy Order theo chiều ngược lại.
+  end ref
+end
+@enduml

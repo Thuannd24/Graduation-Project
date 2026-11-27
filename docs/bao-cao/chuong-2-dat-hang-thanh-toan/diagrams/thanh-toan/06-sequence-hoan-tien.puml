@@ -1,0 +1,134 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+skinparam sequenceParticipantBackgroundColor #BDE6F8
+skinparam sequenceParticipantBorderColor #365A73
+skinparam sequenceLifeLineBorderColor #94A3B8
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title HỦY ĐƠN — SEQUENCE XỬ LÝ THANH TOÁN TỰ ĐỘNG\nOrderCancelledEvent, worker và VNPay
+caption Consumer và worker tiếp nối hủy đơn; không có bước duyệt hoàn.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+participant "order-service\nOutbox / CDC" as Order
+queue "Kafka\norder-events" as Kafka
+control "OrderKafkaConsumer" as Consumer
+control "PaymentServiceImpl" as Service
+entity "PaymentRepository" as Payments
+entity "RefundRepository" as Refunds
+entity "OutboxEventRepository" as Outbox
+database "MariaDB\necommerce_payment_db" as DB
+control "PaymentScheduler" as Worker
+database "Redis" as Redis
+participant "VNPay" as VNPay
+note over Order,Consumer
+  UC Hủy đơn của Khách hàng / Nhân viên: dat-hang/08-sequence-huy-don.
+  Hủy trước giao hoặc xác nhận nhận hàng hoàn mới phát OrderCancelledEvent.
+  OrderReturningEvent chưa khởi động đường hoàn tiền này.
+end note
+Order ->> Kafka : OrderCancelledEvent(orderId, owner, ...)
+Kafka ->> Consumer : consumeOrderEvent(message, ack)
+Consumer -> Service : initiateAutoRefund(orderId)
+group @Transactional — tạo yêu cầu hoặc đóng lượt chưa trả
+  Service -> Payments : findByOrderIdWithLock(orderId)
+  Payments -> DB : SELECT Payment FOR UPDATE
+  Payments --> Service : Payment hoặc không có
+  alt SUCCESS / PARTIALLY_REFUNDED
+    Service -> Refunds : findByPaymentId(payment.id)
+    Refunds -> DB : SELECT refunds
+    Refunds --> Service : Các khoản hoàn đã ghi nhận
+    Service -> Service : remaining = amount - tổng Refund SUCCESS/PENDING
+    opt remaining > 0
+      Service -> Payments : save(REFUND_PENDING)
+      Payments -> DB : UPDATE payments
+      Service -> Refunds : save(Refund(PENDING), remaining)
+      Refunds -> DB : INSERT refunds
+    end
+  else Payment PENDING
+    Service -> Payments : save(FAILED, failureCode=ORDER_CANCELLED)
+    Payments -> DB : UPDATE payments
+  else Không có Payment / trạng thái khác
+    note right of Service : Bỏ qua; đã hoàn / đang hoàn không tạo thêm yêu cầu.
+  end
+end
+Service --> Consumer : Hoàn tất transaction
+Consumer -> Consumer : ack khi xử lý thành công; lỗi ném lại để retry
+== Worker độc lập, không nằm trong HTTP hủy đơn ==
+Worker -> Redis : Mỗi phút: SET NX scheduler:lock:processPendingRefunds\nvalue=locked, TTL 45 giây
+Redis --> Worker : acquired hoặc không
+opt Lấy được khóa
+  Worker -> Service : processPendingRefunds()
+  Service -> Refunds : findByStatus(PENDING)
+  Refunds --> Service : Các khoản đang chờ
+  loop Mỗi Refund
+    Service -> Payments : findById(refund.paymentId)
+    Payments --> Service : Payment snapshot
+    Service -> Refunds : sumSuccessfulRefunds(paymentId, excluding refund.id)
+    Refunds --> Service : Tổng đã hoàn thành công
+    alt VNPay
+      Service -> VNPay : callVnPayRefundApi(snapshot, amount,\nisFullRefund, "system-scheduler")
+      VNPay --> Service : Thành công / lỗi tạm / từ chối
+    else COD
+      note right of Service : gatewayResult=null: ghi nhận khoản hoàn ngoài cổng.
+    end
+    group TransactionTemplate — ghi kết quả từng khoản
+      Service -> Refunds : findByIdWithLock(refund.id)
+      Refunds -> DB : SELECT Refund FOR UPDATE
+      Refunds --> Service : Refund mới nhất
+      opt Refund vẫn PENDING
+        Service -> Payments : findByIdWithLock(paymentId)
+        Payments -> DB : SELECT Payment FOR UPDATE
+        Service -> Refunds : sumSuccessfulRefunds(...)
+        Refunds --> Service : Tổng mới nhất
+        alt Cổng thành công / COD
+          Service -> Refunds : save(SUCCESS, completedAt, gatewayRefundId nếu có)
+          Refunds -> DB : UPDATE refunds
+          Service -> Payments : save(REFUNDED / PARTIALLY_REFUNDED)
+          Payments -> DB : UPDATE payments
+          Service -> Outbox : save(RefundCompletedEvent)
+          Outbox -> DB : INSERT outbox_events
+        else Lỗi tạm / không rõ kết quả
+          Service -> Refunds : save(PENDING, reason ghi retry)
+          Refunds -> DB : UPDATE refunds
+        else Cổng từ chối rõ ràng
+          Service -> Refunds : save(PENDING_MANUAL)
+          Refunds -> DB : UPDATE refunds
+        end
+      end
+    end
+  end
+end
+note over Service,VNPay
+  Gọi cổng nằm ngoài transaction DB; kết quả được kiểm tra lại dưới khóa.
+  Khi Refund chưa SUCCESS: không đổi Payment sang đã hoàn, không phát RefundCompletedEvent.
+  PENDING_MANUAL không tự được worker thử lại. Refund.status khác Payment.status.
+  Đây là luồng tự động: không có người phê duyệt; STAFF chỉ xem kết quả.
+  Hoàn thành không tự hủy Order; API refund của ADMIN nằm trong bo-tro/thanh-toan.
+end note
+@enduml

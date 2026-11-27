@@ -1,0 +1,110 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+skinparam sequenceParticipantBackgroundColor #BDE6F8
+skinparam sequenceParticipantBorderColor #365A73
+skinparam sequenceLifeLineBorderColor #94A3B8
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title UC QUẢN LÝ GIỎ HÀNG — SEQUENCE\nCác thao tác HTTP độc lập, không giữ tồn
+caption API giỏ độc lập trước checkout; chưa giữ tồn kho.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+actor "Khách hàng" as Customer
+boundary "Giao diện giỏ / sản phẩm" as Web
+control "CartController" as Controller
+control "CartServiceImpl" as Cart
+database "Redis" as Redis
+participant "product-service\nProductGrpcClient" as Product
+participant "inventory-service\nInventoryGrpcClient" as Inventory
+control "CartEventProducer" as Producer
+queue "Kafka\ncart-updated-events" as Kafka
+Customer -> Web : Xem / thêm / đổi số lượng / xóa
+Web -> Controller : Request tương ứng qua Gateway
+note over Web,Controller
+  GET /api/v1/cart; POST /api/v1/cart;
+  PUT /api/v1/cart/items/{productId}?variantId=...&quantity=...;
+  DELETE /api/v1/cart/items/{productId}?variantId=...; DELETE /api/v1/cart.
+  Một UC Quản lý giỏ hàng; các request là các luồng độc lập.
+  @Valid cho POST; PUT có @Min(1). Phạm vi là giỏ phía server.
+end note
+Controller -> Cart : Phương thức tương ứng
+alt Thêm sản phẩm
+  Cart -> Redis : HGET cartKey, fieldKey
+  Redis --> Cart : Mục cũ nếu có
+  Cart -> Cart : Tính lượng cộng dồn; OrderPolicy.checkQuantity()
+  Cart -> Product : rejectInactiveProduct(): getPriceInfo(productId)
+  Product --> Cart : Thông tin hoặc lỗi
+  note right of Cart : Product không active bị chặn; lỗi gRPC ở bước này được bỏ qua.
+  ref over Cart,Inventory
+    validateStock(): đọc cache tồn Redis; cache thiếu thì thử nạp qua gRPC,
+    có khóa và fallback theo code. Thiếu tồn thì ném InsufficientStockException.
+    Đây là kiểm tra, không trừ / giữ tồn. Checkout kiểm tra lại.
+  end ref
+  Cart -> Redis : HSET mục mới; EXPIRE 30 ngày
+else Cập nhật số lượng (HTTP quantity >= 1)
+  Cart -> Redis : HGET mục sản phẩm / biến thể
+  Redis --> Cart : Mục hiện có hoặc không có
+  opt Tìm thấy và deserialize được mục
+    Cart -> Cart : OrderPolicy.checkQuantity(quantity)
+    ref over Cart,Inventory : validateStock() như nhánh thêm; không giữ tồn
+    Cart -> Redis : HSET số lượng; EXPIRE 30 ngày
+  end
+else Xóa một sản phẩm
+  Cart -> Redis : HDEL fieldKey
+else Xóa toàn bộ giỏ
+  Cart -> Redis : DELETE cartKey
+else Xem giỏ
+  note right of Cart : Không cập nhật Redis, không gửi event thay đổi.
+end
+opt Đã thực hiện thay đổi và tới bước publish theo nhánh code
+  Cart -> Producer : publishCartUpdated(..., action)
+  Producer ->> Kafka : send(ADD_ITEM / UPDATE_QTY / REMOVE_ITEM / CLEAR_CART)
+  note over Producer,Kafka : Không chờ ack; producer bắt lỗi gửi đồng bộ.
+end
+alt Xóa toàn bộ giỏ
+  Cart --> Controller : void
+  Controller --> Web : ApiResponse.success(null)
+else Các thao tác còn lại
+  Cart -> Redis : getCart(): HGETALL
+  Redis --> Cart : Các mục trong giỏ
+  opt Giỏ có dữ liệu để dựng lại
+    Cart -> Product : getPriceInfo(productIds)
+    Product --> Cart : Giá / trạng thái / biến thể hiện tại
+  end
+  Cart --> Controller : CartResponse
+  Controller --> Web : ApiResponse.success(cart)
+end
+Web --> Customer : Hiển thị kết quả
+note over Controller,Cart
+  Exception tại bất kỳ bước nào dừng interaction tại đó,
+  GlobalExceptionHandler trả lỗi; không giả định thao tác Redis được rollback.
+  Thứ tự publish ở đây được gộp; UPDATE phát event trong nhánh ghi,
+  ADD / REMOVE phát trước getCart(); GET không phát event.
+end note
+@enduml

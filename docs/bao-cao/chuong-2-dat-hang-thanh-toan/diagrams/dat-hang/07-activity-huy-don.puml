@@ -1,0 +1,78 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+
+!pragma useVerticalIf on
+skinparam wrapWidth 230
+title UC HỦY ĐƠN HÀNG — ACTIVITY\nKhách hàng hoặc Nhân viên khởi xướng độc lập
+caption Nhánh hủy sau khi đơn tồn tại; không bắt buộc đi qua thanh toán thành công.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Khách hàng / Nhân viên|
+start
+:Chọn đơn, chọn lý do hủy;\nlý do OTHER cần nhập nội dung;
+|Giao diện / orderApi|
+:Hiển thị CancelOrderDialog; xác nhận;\nPOST /api/v1/orders/{id}/cancel\n{reasonCode, reason}, JWT;
+|Hệ thống Order|
+:Gateway xác thực JWT; Controller resolveUserId / roles;\nOrderServiceImpl.cancelOrder() kiểm tra lý do;
+if (Lý do hợp lệ?) then (không)
+  :Trả lỗi nghiệp vụ, không thay đổi đơn;
+  stop
+endif
+:findById(orderId); kiểm tra chủ đơn hoặc quyền vận hành;
+if (Tìm thấy và được phép thao tác?) then (không)
+  :Trả 404 hoặc 403; không thay đổi đơn;
+  stop
+endif
+if (Nhân viên hủy đơn SHIPPED?) then (có)
+  :Transaction: khóa Order, kiểm tra chuyển trạng thái;\nstartReturn(): RETURNING + thông tin hủy\n+ Outbox OrderReturningEvent;
+  note right
+    Hủy giao hàng đang vận chuyển: chưa phát OrderCancelledEvent.
+    Chưa hoàn kho hoặc kích hoạt hoàn tiền ở nhánh này.
+    Nhận hàng hoàn là bước vận hành tiếp theo, ngoài UC hiện tại.
+  end note
+else (hủy trước giao)
+  :Transaction: khóa Order, kiểm tra lại\nPENDING / AWAITING_PAYMENT / CONFIRMED;
+  if (Trạng thái còn cho phép hủy?) then (không)
+    :Trả lỗi trạng thái; rollback transaction;
+    stop
+  endif
+  :Lưu CANCELLED + thông tin hủy\nvà Outbox OrderCancelledEvent cùng transaction;
+  :Sau commit: returnVoucherForOrder();\nrefundPointsForOrder(); xử lý retry nếu cần;
+endif
+:Đọc lại đơn / item; trả OrderResponse;
+|Giao diện / orderApi|
+:Cập nhật đơn trên màn hình, hiển thị kết quả;
+|Khách hàng / Nhân viên|
+:Nhận kết quả CANCELLED hoặc RETURNING;
+stop
+legend bottom
+  Mỗi lần hủy do một actor khởi xướng; không có bước Nhân viên duyệt yêu cầu của Khách hàng.
+  Khách chỉ hủy đơn của mình trước giao; Nhân viên có thể hủy thay khách hoặc hủy khi đang giao.
+  Lỗi lưu trạng thái / Outbox rollback transaction tương ứng; lỗi sau commit không xóa lịch sử đã commit.
+  OrderCancelledEvent được xử lý bất đồng bộ: inventory hoàn tồn, Payment hoàn nếu có khoản cần hoàn.
+  Không chờ VNPay hoàn thành để trả kết quả hủy; xem thanh-toan/05-activity-hoan-tien.
+endlegend
+@enduml

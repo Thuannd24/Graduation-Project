@@ -40,8 +40,8 @@ FEATURE_COLUMNS = [
 
 def build_feature_matrix(engine: Engine, *, as_of: pd.Timestamp | None = None) -> pd.DataFrame:
     """Trả về DataFrame index theo user_id, đúng `FEATURE_COLUMNS`, không NaN (mỗi hàm con đã
-    tự fillna theo ngữ nghĩa riêng — vd user chưa từng mua thì recency=9999, không phải NaN)."""
-    order_features = fetch_order_features(engine, as_of=as_of)
+    tự fillna theo ngữ nghĩa riêng — vd user chưa từng mua thì recency=999,9 không phải NaN)."""
+    order_features = fetcho_rder_features(engine, as_of=as_of)
     behavior_features = fetch_behavior_features(engine, as_of=as_of)
 
     # outer join: user có đơn nhưng chưa từng "xem" (seed cũ) hoặc ngược lại vẫn phải xuất hiện

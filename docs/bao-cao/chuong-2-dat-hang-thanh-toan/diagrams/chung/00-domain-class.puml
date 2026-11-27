@@ -1,0 +1,179 @@
+@startuml
+' Sơ đồ Lớp Thực thể Thống nhất Toàn hệ thống (Domain Class Diagram)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 3 & Mục 5)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 10
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam linetype ortho
+
+skinparam classBackgroundColor #7ACFF5
+skinparam classBorderColor #000000
+skinparam classBorderThickness 1.2
+skinparam classFontStyle bold
+
+hide empty methods
+
+title SƠ ĐỒ LỚP THỰC THỂ THỐNG NHẤT TOÀN HỆ THỐNG (DOMAIN ENTITY CLASS DIAGRAM)
+
+package "Phân hệ Người dùng & Tài khoản" #F8FAFC {
+  class Member {
+    - id : UUID
+    - email : String
+    - fullName : String
+    - phoneNumber : String
+    - memberRank : String
+    - loyaltyPoints : Integer
+    - active : Boolean
+  }
+}
+
+package "Phân hệ Quản lý Sản phẩm (Member 1)" #F0FDF4 {
+  class Category {
+    - id : Long
+    - name : String
+    - slug : String
+    - active : Boolean
+  }
+
+  class Brand {
+    - id : Long
+    - name : String
+    - slug : String
+    - active : Boolean
+  }
+
+  class Product {
+    - id : Long
+    - name : String
+    - slug : String
+    - price : BigDecimal
+    - salePrice : BigDecimal
+    - active : Boolean
+  }
+
+  class ProductVariant {
+    - id : Long
+    - sku : String
+    - price : BigDecimal
+    - stockQuantity : Integer
+    - active : Boolean
+  }
+
+  class ProductImage {
+    - id : Long
+    - imageUrl : String
+    - isPrimary : Boolean
+  }
+
+  class Attribute {
+    - id : Long
+    - code : String
+    - name : String
+  }
+
+  class ProductAttributeValue {
+    - id : Long
+    - value : String
+  }
+}
+
+package "Phân hệ Đặt hàng & Thanh toán (Member 2)" #EFF6FF {
+  class Order {
+    - id : UUID
+    - orderCode : String
+    - userId : UUID
+    - subtotal : BigDecimal
+    - discountAmount : BigDecimal
+    - finalAmount : BigDecimal
+    - status : OrderStatus
+    - paymentMethod : String
+    - createdAt : LocalDateTime
+  }
+
+  class OrderItem {
+    - id : Long
+    - productId : Long
+    - variantId : Long
+    - quantity : Integer
+    - unitPrice : BigDecimal
+    - totalPrice : BigDecimal
+  }
+
+  class Payment {
+    - id : UUID
+    - orderId : UUID
+    - amount : BigDecimal
+    - paymentMethod : String
+    - status : PaymentStatus
+    - transactionRef : String
+    - paidAt : LocalDateTime
+  }
+
+  class Refund {
+    - id : UUID
+    - paymentId : UUID
+    - amount : BigDecimal
+    - status : RefundStatus
+    - reason : String
+  }
+}
+
+package "Phân hệ Chiến dịch Khuyến mãi (Member 3)" #FFFBEB {
+  class Campaign {
+    - id : Long
+    - name : String
+    - triggerType : String
+    - totalBudget : BigDecimal
+    - remainingBudget : BigDecimal
+    - status : CampaignStatus
+    - startDate : LocalDateTime
+    - endDate : LocalDateTime
+  }
+
+  class Voucher {
+    - id : Long
+    - code : String
+    - discountType : String
+    - discountValue : BigDecimal
+    - minOrderValue : BigDecimal
+    - maxDiscountAmount : BigDecimal
+  }
+
+  class UserVoucher {
+    - id : Long
+    - voucherCode : String
+    - userId : UUID
+    - status : VoucherStatus
+    - usedOrderId : UUID
+    - expiredAt : LocalDateTime
+  }
+}
+
+' Quan hệ Phân hệ Sản phẩm
+Category o-- Product : phân loại
+Brand o-- Product : sở hữu
+Product *-- ProductVariant : chứa biến thể
+Product *-- ProductImage : chứa hình ảnh
+Product *-- ProductAttributeValue : chứa thông số
+Attribute o-- ProductAttributeValue : định nghĩa
+
+' Quan hệ Phân hệ Đặt hàng & Thanh toán
+Member -- Order : đặt mua
+Order *-- OrderItem : bao gồm
+Order -- Payment : thanh toán
+Payment *-- Refund : hoàn tiền
+
+' Quan hệ liên phân hệ
+OrderItem -- ProductVariant : tham chiếu SKU
+Campaign *-- Voucher : phát hành
+Voucher o-- UserVoucher : cấp cho người dùng
+Member -- UserVoucher : sở hữu
+Order .. UserVoucher : áp dụng giảm giá
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

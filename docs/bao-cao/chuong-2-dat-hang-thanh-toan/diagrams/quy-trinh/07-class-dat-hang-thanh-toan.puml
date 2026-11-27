@@ -1,0 +1,275 @@
+@startuml
+' Biểu đồ Lớp Thiết kế Chi tiết — Module Đặt hàng và Thanh toán trực tuyến (Luồng Checkout & VNPay)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 5 & Mục 9.3 — đồng bộ HÌNH ẢNH 10)
+
+hide circle
+hide empty methods
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 9
+skinparam defaultFontStyle bold
+skinparam ArrowColor #000000
+skinparam ArrowThickness 2
+skinparam classBackgroundColor #7ACFF5
+skinparam classBorderColor #000000
+skinparam classBorderThickness 2
+skinparam classFontStyle bold
+skinparam classFontSize 10
+skinparam classAttributeFontSize 9
+skinparam classAttributeFontStyle normal
+skinparam nodesep 20
+skinparam ranksep 26
+
+<style>
+classDiagram {
+  LineColor #000000
+  LineThickness 2
+  arrow {
+    LineColor #000000
+    LineThickness 2
+  }
+  class {
+    LineColor #000000
+    LineThickness 2
+    BackgroundColor #7ACFF5
+    FontColor #000000
+  }
+}
+</style>
+
+' ==================== TẦNG 1: TÁC NHÂN & GIAO DIỆN ====================
+class Member {
+  - id : Long
+  - username : String
+  - fullName : String
+  - email : String
+  - phoneNumber : String
+  - active : Boolean
+  + login(u : String, p : String) : boolean
+}
+
+class Customer {
+  - memberRank : String
+  - loyaltyPoints : Integer
+  + placeOrder() : void
+  + retryPayment() : void
+}
+
+class CartPage {
+  - items : List<CartItem>
+  - summary : OrderSummary
+  - customer : Customer
+  + onUpdateQty(id : Long, qty : int) : void
+  + onProceedCheckout() : void
+}
+
+class CheckoutPage {
+  - txtRecipientName : input
+  - txtPhoneNumber : input
+  - txtShippingAddress : textarea
+  - txtCouponCode : input
+  - numPointsToRedeem : input
+  - selPaymentMethod : select
+  - idempotencyKey : UUID
+  - btnPlaceOrder : submit
+  + validateForm() : boolean
+  + placeOrder() : void
+}
+
+class OrderDetailPage {
+  - orderId : Long
+  - order : Order
+  - payInfo : PaymentStatusResponse
+  + loadPaymentStatus() : void
+  + handleRetryPayment(method : String) : void
+}
+
+' ==================== TẦNG 2: DỊCH VỤ & ĐIỀU KHIỂN ====================
+class OrderServiceImpl {
+  - orderRepository : OrderRepository
+  - orderItemRepository : OrderItemRepository
+  - outboxEventRepository : OutboxEventRepository
+  - stringRedisTemplate : RedisTemplate
+  - promotionClient : PromotionClient
+  - userClient : UserClient
+  + createOrder(userId : String, req : CheckoutRequest, key : String) : OrderResponse
+  + updateOrderStatus(orderId : Long, status : String) : void
+  - validateCheckoutRules(userId : String, req : CheckoutRequest) : String
+  - applyCouponToOrder(order : Order, code : String) : void
+  - applyPointsToOrder(order : Order, points : int) : void
+  - saveOrderCreatedOutboxEvent(order : Order) : void
+}
+
+class OrderController {
+  - orderService : OrderService
+  - userResolver : AuthenticatedUserResolver
+  + previewCheckout(req : CheckoutPreviewRequest) : ApiResponse
+  + checkout(key : String, req : CheckoutRequest) : ApiResponse
+  + getOrder(id : Long) : ApiResponse
+}
+
+class PaymentController {
+  - paymentService : PaymentService
+  + initiatePayment(req : PaymentInitiateRequest) : ApiResponse
+  + retryPayment(orderId : Long, body : RetryRequest) : ApiResponse
+  + getPaymentStatus(orderId : Long) : ApiResponse
+}
+
+class WebhookController {
+  - paymentService : PaymentService
+  - paymentRepository : PaymentRepository
+  + vnpayCallback(queryParams : Map) : ResponseEntity
+}
+
+class PaymentServiceImpl {
+  - paymentRepository : PaymentRepository
+  - webhookLogRepository : WebhookLogRepository
+  - outboxEventRepository : OutboxEventRepository
+  - stringRedisTemplate : StringRedisTemplate
+  + initiatePayment(req : PaymentInitiateRequest) : PaymentInitiateResponse
+  + verifyVnPayCallback(queryParams : Map) : String
+  - guardInFlightVnPayAttempt(orderId : Long) : void
+  - buildVnPayUrl(p : Payment, txnRef : String) : String
+  - hmacSha512(key : String, data : String) : String
+  - saveWebhookLog(payload : String, valid : boolean) : void
+}
+
+' ==================== TẦNG 3: TRUY XUẤT DỮ LIỆU ====================
+class OrderRepository {
+  + save(o : Order) : Order
+  + findByIdForUpdate(id : Long) : Optional<Order>
+  + countByUserIdAndStatusIn(u : String, st : List) : long
+}
+
+class OrderItemRepository {
+  + saveAll(items : List) : List<OrderItem>
+  + findByOrderId(orderId : Long) : List<OrderItem>
+}
+
+class OutboxEventRepository {
+  + save(e : OutboxEvent) : OutboxEvent
+  + deleteByCreatedAtBefore(dt : LocalDateTime) : void
+}
+
+class PaymentRepository {
+  + save(p : Payment) : Payment
+  + findByTxnRef(txnRef : String) : Optional<Payment>
+  + findByTxnRefWithLock(txnRef : String) : Optional<Payment>
+  + findByOrderIdWithLock(orderId : Long) : Optional<Payment>
+}
+
+class WebhookLogRepository {
+  + save(log : WebhookLog) : WebhookLog
+}
+
+' ==================== TẦNG 4: THỰC THỂ DỮ LIỆU ====================
+class Order {
+  - id : Long
+  - userId : String
+  - email : String
+  - status : String
+  - totalAmount : BigDecimal
+  - discountAmount : BigDecimal
+  - finalAmount : BigDecimal
+  - couponCode : String
+  - pointsRedeemed : Integer
+  - pointDiscountAmount : BigDecimal
+  - shippingFee : BigDecimal
+  - shippingDiscountAmount : BigDecimal
+  - vatAmount : BigDecimal
+  - shippingAddress : String
+  - phoneNumber : String
+  - recipientName : String
+}
+
+class OrderItem {
+  - id : Long
+  - orderId : Long
+  - productId : Long
+  - variantId : Long
+  - productName : String
+  - productImage : String
+  - variantAttr : String
+  - unitPrice : BigDecimal
+  - quantity : Integer
+  - subtotal : BigDecimal
+}
+
+class OutboxEvent {
+  - id : Long
+  - aggregateId : String
+  - aggregateType : String
+  - eventType : String
+  - payload : String
+  - status : String
+  - retryCount : Integer
+}
+
+class Payment {
+  - id : Long
+  - orderId : Long
+  - userId : String
+  - txnRef : String
+  - gatewayTxnId : String
+  - paymentMethod : String
+  - amount : BigDecimal
+  - currency : String
+  - status : String
+  - failureCode : String
+  - paidAt : LocalDateTime
+  - attemptAt : LocalDateTime
+}
+
+class WebhookLog {
+  - id : Long
+  - gateway : String
+  - rawPayload : String
+  - signatureValid : Boolean
+  - processed : Boolean
+}
+
+' ==================== LIÊN KẾT GIỮA CÁC TẦNG (CHỈ NÉT LIỀN TRƠN --) ====================
+Customer -down-|> Member
+Customer -right- CartPage
+CartPage -right- CheckoutPage
+CheckoutPage -right- OrderDetailPage
+
+Member -[hidden]right- OrderServiceImpl
+
+CheckoutPage -down- OrderController
+OrderDetailPage -down- PaymentController
+PaymentController -right- WebhookController
+
+OrderServiceImpl -right- OrderController
+OrderController -[hidden]right- PaymentController
+WebhookController -right- PaymentServiceImpl
+
+OrderServiceImpl -down- OutboxEventRepository
+OrderServiceImpl -down- OrderItemRepository
+OrderServiceImpl -down- OrderRepository
+
+OutboxEventRepository -[hidden]right- OrderItemRepository
+OrderItemRepository -[hidden]right- OrderRepository
+OrderRepository -[hidden]right- PaymentRepository
+PaymentRepository -[hidden]right- WebhookLogRepository
+
+PaymentServiceImpl -down- PaymentRepository
+PaymentServiceImpl -down- WebhookLogRepository
+
+OutboxEventRepository -down- OutboxEvent
+OrderItemRepository -down- OrderItem
+OrderRepository -down- Order
+PaymentRepository -down- Payment
+WebhookLogRepository -down- WebhookLog
+
+' ==================== QUAN HỆ GIỮA CÁC THỰC THỂ ====================
+Order *-left- OrderItem
+Order -down- OutboxEvent
+Order o-right- Payment
+Payment -right- WebhookLog
+
+@enduml

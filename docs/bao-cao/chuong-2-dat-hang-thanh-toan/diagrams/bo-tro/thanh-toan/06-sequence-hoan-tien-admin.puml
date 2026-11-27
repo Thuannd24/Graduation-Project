@@ -1,0 +1,164 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+skinparam sequenceParticipantBackgroundColor #BDE6F8
+skinparam sequenceParticipantBorderColor #365A73
+skinparam sequenceLifeLineBorderColor #94A3B8
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title BỔ TRỢ — SEQUENCE HOÀN TIỀN ADMIN VÀ WORKER
+actor "Quản trị viên" as Admin
+boundary "TransactionsTab / orderApi" as Web
+control "AdminPaymentController" as Controller
+control "PaymentServiceImpl" as Service
+entity "PaymentRepository" as Payments
+entity "RefundRepository" as Refunds
+entity "OutboxEventRepository" as Outbox
+database "MariaDB\necommerce_payment_db" as DB
+participant "VNPay" as VNPay
+participant "Order / Outbox / Kafka" as Order
+control "OrderKafkaConsumer" as Consumer
+control "PaymentScheduler" as Worker
+database "Redis" as Redis
+alt ADMIN chủ động thực hiện hoàn tiền
+  Admin -> Web : Chọn giao dịch, nhập lý do; xác nhận
+  Web -> Web : handleRefund(): amount lấy từ tổng hiển thị
+  Web -> Controller : POST /api/v1/admin/payments/refund\n{paymentId, amount, reason}, JWT (qua Gateway)
+  Controller -> Controller : @PreAuthorize ROLE_ADMIN; @Valid
+  break Không đủ quyền / request không hợp lệ
+    Controller --> Web : HTTP lỗi; không gọi service hoàn tiền
+  end
+  Controller -> Service : processRefund(request)
+  Service -> Payments : findById(paymentId)
+  Payments -> DB : SELECT Payment snapshot
+  Payments --> Service : Payment hoặc không tìm thấy
+  Service -> Refunds : findByPaymentId(paymentId)\nsumSuccessfulRefunds()
+  Refunds --> Service : Các khoản đã hoàn SUCCESS
+  Service -> Service : SUCCESS / PARTIALLY_REFUNDED;\n0 < amount <= amount gốc - tổng đã hoàn
+  break Không hợp lệ
+    Service --> Controller : Exception
+    Controller --> Web : HTTP lỗi
+  end
+  opt Payment.method=VNPAY
+    Service -> VNPay : callVnPayRefundApi(snapshot, amount,\nisFullRefund, "admin") — ngoài transaction DB
+    VNPay --> Service : success / retryable / rejected
+  end
+  note over Service,VNPay : COD không gọi cổng; đây là ghi nhận khoản hoàn ngoài hệ thống.
+  group TransactionTemplate — kiểm tra lại và ghi kết quả
+    Service -> Payments : findByIdWithLock(paymentId)
+    Payments -> DB : SELECT Payment FOR UPDATE
+    Payments --> Service : Payment mới nhất
+    Service -> Refunds : sumSuccessfulRefunds(paymentId)
+    Refunds --> Service : Tổng đã hoàn mới nhất
+    Service -> Service : Kiểm tra lại trạng thái và số tiền còn lại
+    alt Còn hợp lệ
+      Service -> Refunds : save(Refund(PENDING), amount, reason)
+      Refunds -> DB : INSERT refunds
+      ref over Service,Outbox
+        applyGatewayResult():
+        thành công / COD → Refund SUCCESS, completedAt;
+        Payment REFUNDED hoặc PARTIALLY_REFUNDED + Outbox RefundCompletedEvent.
+        Lỗi tạm → Refund PENDING; từ chối → PENDING_MANUAL;
+        khi chưa thành công: giữ trạng thái Payment, không phát sự kiện hoàn thành.
+      end ref
+    else Không còn hợp lệ nhưng VNPay đã chuyển tiền
+      Service -> Refunds : save(Refund SUCCESS, gatewayRefundId,\nreason ghi cần đối soát)
+      Refunds -> DB : INSERT khoản đã chuyển; giữ Payment.status
+    else Không còn hợp lệ và cổng chưa chuyển tiền
+      Service -> Service : Throw, rollback transaction
+    end
+  end
+  Service --> Controller : RefundResponse hoặc exception
+  Controller --> Web : ApiResponse(message, status, paymentStatus, ...)\nhoặc HTTP lỗi
+  Web --> Admin : Hiển thị đúng kết quả, refresh danh sách
+else Hoàn tự động do sự kiện Order
+  note over Order,Consumer
+    Hủy trước giao hoặc ADMIN/STAFF xác nhận đã nhận hàng hoàn
+    mới phát OrderCancelledEvent cho đường hoàn tiền này.
+    RETURNING chưa phát sự kiện hủy để hoàn tiền.
+  end note
+  Order ->> Consumer : OrderCancelledEvent(orderId)
+  Consumer -> Service : initiateAutoRefund(orderId)
+  group @Transactional
+    Service -> Payments : findByOrderIdWithLock(orderId)
+    Payments -> DB : SELECT Payment FOR UPDATE
+    Payments --> Service : Payment hoặc không có
+    alt SUCCESS / PARTIALLY_REFUNDED, còn phần chưa hoàn / đang hoàn
+      Service -> Refunds : findByPaymentId(); trừ SUCCESS và PENDING
+      Refunds --> Service : Tổng khoản đã được bao phủ
+      Service -> Payments : save(REFUND_PENDING)
+      Payments -> DB : UPDATE payments
+      Service -> Refunds : save(Refund(PENDING), phần còn lại)
+      Refunds -> DB : INSERT refunds
+    else Payment PENDING
+      Service -> Payments : save(FAILED, failureCode=ORDER_CANCELLED)
+      Payments -> DB : UPDATE payments
+    else Không có / không cần hoàn
+      note right of Service : Bỏ qua, không tạo yêu cầu hoàn.
+    end
+  end
+end
+== Worker chạy độc lập; chỉ xử lý Refund.status=PENDING ==
+opt Mỗi phút, nếu lấy được khóa Redis và có Refund PENDING
+  Worker -> Redis : SET NX scheduler:lock:processPendingRefunds\nvalue=locked, TTL 45 giây
+  Redis --> Worker : acquired
+  Worker -> Service : processPendingRefunds()
+  Service -> Refunds : findByStatus(PENDING)
+  Refunds --> Service : Các yêu cầu đang chờ
+  loop Mỗi yêu cầu
+    Service -> Payments : findById(refund.paymentId)
+    Payments --> Service : Payment snapshot
+    Service -> Refunds : sumSuccessfulRefunds(..., excluding refund hiện tại)
+    Refunds --> Service : Tổng đã hoàn
+    opt Giao dịch VNPay
+      Service -> VNPay : callVnPayRefundApi(..., "system-scheduler")\nngoài transaction DB
+      VNPay --> Service : Kết quả cổng
+    end
+    group TransactionTemplate — mỗi yêu cầu
+      Service -> Refunds : findByIdWithLock(refund.id)
+      Refunds -> DB : SELECT Refund FOR UPDATE
+      Refunds --> Service : Trạng thái mới nhất
+      opt Refund vẫn PENDING
+        Service -> Payments : findByIdWithLock(paymentId)
+        Payments -> DB : SELECT Payment FOR UPDATE
+        Service -> Refunds : sumSuccessfulRefunds(...)
+        Refunds --> Service : Tổng mới nhất
+        ref over Service,Outbox : applyGatewayResult() như nhánh ADMIN
+      end
+    end
+  end
+end
+note over Payments,VNPay
+  Refund.status và Payment.status là hai thuộc tính riêng.
+  PENDING_MANUAL không tự được worker thử lại; COD không chuyển tiền qua cổng.
+  Nhánh ADMIN chưa có kết quả cổng không tự đổi Payment thành REFUND_PENDING.
+  Khách hàng và STAFF không trực tiếp gọi API hoàn tiền.
+end note
+@enduml

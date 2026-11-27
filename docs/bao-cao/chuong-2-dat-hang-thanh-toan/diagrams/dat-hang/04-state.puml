@@ -1,5 +1,5 @@
 @startuml
-' Doi chieu source local ngay 06/11/2026; xem diagrams/DOI_CHIEU_2026-11-06.md.
+' Doi chieu source local ngay 24/11/2026; xem ../DOI_CHIEU_2026-11-24.md.
 skinparam backgroundColor white
 skinparam defaultFontName Arial
 skinparam defaultFontSize 14
@@ -27,14 +27,15 @@ skinparam swimlaneBorderColor #94A3B8
 
 !pragma layout smetana
 hide empty description
-title ORDER.STATUS — VÒNG ĐỜI ĐƠN HÀNG\nOrderStatusMachine + các điểm cập nhật trong OrderServiceImpl
+title ORDER.STATUS — TẠO ĐƠN VÀ HỦY ĐƠN\nCác cạnh giao vận là ngữ cảnh của dữ liệu Order
+caption Vòng đời Order; các event Payment không phải trạng thái Order mới.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
 state "PENDING\nĐơn vừa tạo" as Pending
 state "AWAITING_PAYMENT\nKho đã xử lý, chờ thanh toán" as Awaiting
 state "CONFIRMED\nĐã trả VNPay hoặc đã chọn COD" as Confirmed
-state "SHIPPED\nĐã bàn giao vận chuyển" as Shipped
-state "DELIVERED\nGiao thành công" as Delivered
+state "SHIPPED\nĐã bàn giao vận chuyển" as Shipped #E2E8F0
+state "DELIVERED\nGiao thành công" as Delivered #E2E8F0
 state "RETURNING\nChờ hàng hoàn về" as Returning
-state "RETURNED\nĐã nhận lại hàng hoàn" as Returned
+state "RETURNED\nĐã nhận lại hàng hoàn" as Returned #E2E8F0
 state "CANCELLED\nHủy trước giao vận" as Cancelled
 [*] --> Pending : createOrder(): commit TX1\n[orders + order_items]
 Pending --> Awaiting : InventoryKafkaConsumer\ninventory status=CONFIRMED\n/ updateOrderStatus(AWAITING_PAYMENT)
@@ -44,9 +45,9 @@ Pending --> Cancelled : Lỗi checkout sau TX1 / khách hoặc staff hủy /\nh�
 Awaiting --> Cancelled : Hủy / hết hạn đơn / inventory FAILED /\nPaymentFailedEvent kiểu cũ
 Confirmed --> Cancelled : Khách hoặc staff hủy trước giao vận /\ninventory FAILED nếu transition còn hợp lệ
 Confirmed --> Shipped : shipOrder() / cập nhật giao vận hợp lệ\n/ markShipped(): trackingCode + OrderShippedEvent
-Shipped --> Delivered : Admin hoặc shipping webhook báo DELIVERED\n/ OrderDeliveredEvent
-Shipped --> Returning : Admin hủy khi đang giao /\nshipping webhook báo CANCELLED\n/ startReturn(): OrderReturningEvent
-Returning --> Returned : confirmReturnReceived()\n[ADMIN/STAFF, hàng đã về]\n/ OrderCancelledEvent + hoàn điểm sau commit
+Shipped --> Delivered : Nhân viên hoặc shipping webhook báo DELIVERED\n/ OrderDeliveredEvent
+Shipped --> Returning : Nhân viên hủy khi đang giao /\nshipping webhook báo CANCELLED\n/ startReturn(): OrderReturningEvent
+Returning --> Returned : confirmReturnReceived()\n[quyền vận hành, hàng đã về]\n/ OrderCancelledEvent + hoàn điểm sau commit
 Delivered --> [*]
 Cancelled --> [*]
 Returned --> [*]
@@ -79,6 +80,12 @@ note bottom of Awaiting
 end note
 legend bottom
   Đối tượng: Order.status — khác Payment.status.
+  UC chính: Đặt hàng / Hủy đơn; hủy không phải trạng thái con hay extend Đặt hàng.
+  Ô xám và cạnh giao vận giải thích ngữ cảnh, không thêm UC ngoài bản chốt.
+  Không có bước Nhân viên duyệt yêu cầu hủy của Khách hàng.
+  RefundCompletedEvent không tự đổi Order thành CANCELLED.
+  Đổi địa chỉ / voucher / điểm ở checkout xảy ra trước tạo đơn, không phải trạng thái Order.
+  Khởi tạo thanh toán lỗi không xóa đơn đã tạo; không có API sửa người nhận trên đơn cũ.
   DELIVERED, CANCELLED, RETURNED là trạng thái cuối theo TRANSITIONS.
   Quyền và điều kiện nghiệp vụ được kiểm tra ở từng entrypoint;
   nguồn chuẩn của cạnh chuyển là OrderStatusMachine.java.

@@ -1,0 +1,70 @@
+@startuml
+' Sơ đồ hoạt động (Activity Diagram) — Thiết kế & Kích hoạt Chiến dịch Khuyến mãi Tự động (Mức nghiệp vụ)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 6)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam activityBackgroundColor #7DCFF0
+skinparam activityBorderColor #000000
+skinparam activityBorderThickness 1
+
+skinparam activityDiamondBackgroundColor #7DCFF0
+skinparam activityDiamondBorderColor #000000
+skinparam activityDiamondBorderThickness 1
+
+skinparam swimlaneTitleBackgroundColor #FFFFFF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #000000
+skinparam swimlaneBorderThickness 1.5
+
+title BIỂU ĐỒ HOẠT ĐỘNG (ACTIVITY DIAGRAM) — QUY TRÌNH THIẾT KẾ & KÍCH HOẠT CHIẾN DỊCH TỰ ĐỘNG
+
+|Quản trị viên / Staff|
+start
+:Mở giao diện Campaign Builder;
+:Kéo thả các node (Trigger, Điều kiện, Hành động);
+:Cấu hình ngân sách, hạn mức voucher & thời hạn;
+:Nhấn nút "Triển khai chiến dịch";
+
+|Hệ thống AuraTech & Camunda|
+:Kiểm tra tính hợp lệ của đồ thị workflow;
+if (Đồ thị hợp lệ & Không có chu trình kín?) then (Không)
+  :Hiển thị thông báo lỗi chi tiết trên từng node;
+  |Quản trị viên / Staff|
+  :Điều chỉnh lại cấu hình workflow trên Canvas;
+  stop
+else (Có)
+  :Biên dịch workflow JSON sang BPMN 2.0 XML;
+  :Deploy Process Definition vào Camunda Engine;
+  :Lưu bản ghi chiến dịch vào CSDL ở trạng thái ACTIVE;
+  |Quản trị viên / Staff|
+  :Nhận thông báo: "Chiến dịch đã kích hoạt thành công!";
+endif
+
+|Hệ thống AuraTech & Camunda|
+:Lắng nghe sự kiện nghiệp vụ từ Kafka\n(vd: Đơn hàng hoàn tất, AI phát hiện nguy cơ rời bỏ);
+:Kiểm tra khóa chống kích hoạt trùng lặp trên Redis;
+:Camunda khởi tạo phiên thực thi Process Instance;
+:Đánh giá các điều kiện rẽ nhánh (Hạng thành viên, Giá trị đơn);
+if (Thỏa mãn điều kiện nhận ưu đãi?) then (Có)
+  :Trừ ngân sách chiến dịch (Pessimistic Lock);
+  :Sinh mã voucher độc bản & cấp phát vào ví khách hàng;
+  :Gửi email thông báo tặng voucher kèm thông điệp cá nhân hóa;
+  |Khách hàng mục tiêu|
+  :Nhận thông báo email & voucher hiển thị trong ví;
+  :Sử dụng voucher để mua hàng giảm giá;
+  stop
+else (Không)
+  |Hệ thống AuraTech & Camunda|
+  :Kết thúc phiên thực thi không phát sinh hành động;
+  stop
+endif
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

@@ -1,5 +1,5 @@
 @startuml
-' Doi chieu working tree 2026-11-06. Pham vi: POST /api/v1/orders/checkout.
+' Doi chieu working tree 2026-11-24. Pham vi: POST /api/v1/orders/checkout.
 ' Xem 03-sequence-review.md de tra cuu nguon va cac phep rut gon.
 skinparam backgroundColor white
 skinparam defaultFontName Arial
@@ -38,8 +38,8 @@ skinparam sequence {
 hide footbox
 autonumber "<b>[000]"
 
-title ĐẶT HÀNG — SEQUENCE TẠO ĐƠN\nPOST /api/v1/orders/checkout
-caption Đối chiếu mã nguồn local ngày 06/11/2026 • ref = phần được rút gọn có chủ đích • thanh toán là interaction tiếp theo
+title UC ĐẶT HÀNG — SEQUENCE CHECKOUT\nChuẩn bị thông tin và POST /api/v1/orders/checkout
+caption Đối chiếu mã nguồn local ngày 24/11/2026 • ref = phần được rút gọn có chủ đích • thanh toán là interaction tiếp theo\nNội bộ createOrder; giữ TX1/TX2, tồn kho và các nhánh bù trừ.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
 
 actor "Khách hàng" as Customer
 boundary "CheckoutPage\norderApi / apiClient" as Web #BDE6F8
@@ -55,6 +55,7 @@ box "Dịch vụ được gọi" #F0FDF4
   participant "inventory-service\nqua InventoryGrpcClient" as Inventory #D1FAE5
   participant "promotion-service\nqua PromotionClient" as Promotion #D1FAE5
   participant "user-service\nqua UserClient" as User #D1FAE5
+  participant "user-service\nAPI sổ địa chỉ" as Address #D1FAE5
 end box
 box "order-service — Spring Data JPA" #EFF6FF
   entity "OrderRepository" as Orders
@@ -64,13 +65,60 @@ end box
 database "MariaDB\necommerce_order_db" as DB #FEF3C7
 
 note over Customer,Controller
-  Phạm vi bắt đầu khi người dùng xác nhận đặt hàng.
-  Luồng bên dưới giả định form hợp lệ và JWT hợp lệ.
-  Preview giá và lưu địa chỉ mới (nếu chọn) là các API riêng trước checkout.
+  Tiền điều kiện: tài khoản đăng nhập; giỏ có sản phẩm để tạo đơn.
+  Giỏ trống sau khởi tạo: FE chuyển /cart; backend cũng từ chối giỏ trống.
+  Không có API sửa địa chỉ / thông tin người nhận trên đơn đã tạo.
+  Hủy đơn sau tạo: interaction riêng ở 08-sequence-huy-don, không extend Đặt hàng.
+end note
+== 0. Thông tin giao hàng, ưu đãi và xem trước chi phí ==
+Customer -> Web : Mở checkout
+Web -> Address : authApi.getAddresses()\nGET /api/v1/users/me/addresses (qua Gateway)
+Address --> Web : Sổ địa chỉ hoặc lỗi
+alt Có địa chỉ đã lưu
+  Web -> Web : Chọn isDefault hoặc mục đầu tiên;\nđiền recipientName, phoneNumber, shippingAddress
+  opt Khách chọn Thay đổi địa chỉ — mở rộng Đặt hàng
+    Customer -> Web : Chọn địa chỉ khác hoặc Giao đến địa chỉ mới
+    Web -> Web : handleSelectSavedAddress(id)\nhoặc isNewAddress=true, mở form trống
+    opt Nhập địa chỉ mới
+      Customer -> Web : Nhập người nhận, SĐT, tỉnh/thành,\nphường/xã và địa chỉ chi tiết
+    end
+  end
+else Không có địa chỉ / tải sổ thất bại
+  Customer -> Web : Nhập thông tin nhận hàng mới (bắt buộc)
+end
+opt Áp dụng voucher — mở rộng Đặt hàng
+  Customer -> Web : Cung cấp / chọn mã voucher
+end
+opt Sử dụng điểm thưởng — mở rộng Đặt hàng
+  Customer -> Web : Chọn số điểm muốn dùng
+end
+opt summary.subtotal khác 0; khi subtotal / voucher / điểm thay đổi
+  Web -> Controller : orderApi.previewCheckout() sau 300 ms\nPOST /api/v1/orders/checkout/preview (qua Gateway)
+  Controller -> Service : previewCheckout(userId, request)
+  ref over Service,User
+    Đọc lại giỏ / giá; preview voucher nếu có; ước tính điểm;
+    tính chi phí bằng OrderPricingHelper. Không giữ tồn hoặc đổi điểm.
+  end ref
+  Service --> Controller : CheckoutPreviewResponse hoặc lỗi
+  Controller --> Web : Chi phí; lỗi thì FE dùng estimatedSummary
+end
+Customer -> Web : Giữ COD mặc định hoặc chọn VNPay
+note over Web,Address
+  Nạp sổ địa chỉ và preview là các effect độc lập; không có thứ tự chờ bắt buộc.
+  Đổi thông tin tại checkout không cập nhật hồ sơ cá nhân hay đơn cũ.
+  Nếu vượt hạn mức COD, FE chuyển phương thức sang VNPAY.
 end note
 Customer -> Web : Xác nhận đặt hàng
 activate Web
 Web -> Web : placeOrder(): chống gửi lặp,\nvalidateForm(), kiểm tra giới hạn COD
+break Form hoặc kiểm tra COD không hợp lệ
+  Web --> Customer : Báo lỗi, không gửi yêu cầu tạo đơn
+end
+opt Địa chỉ mới và saveToAddressBook=true
+  Web -> Address : authApi.addAddress()\nPOST /api/v1/users/me/addresses (qua Gateway)
+  Address --> Web : Địa chỉ mới hoặc lỗi
+  Web -> Web : Thành công: thêm vào sổ cục bộ;\nlỗi: ghi log, vẫn tiếp tục tạo đơn
+end
 Web -> Gateway : POST /api/v1/orders/checkout\nAuthorization: Bearer JWT\nIdempotency-Key + CheckoutRequest
 activate Gateway
 Gateway -> Gateway : Xác thực JWT; bỏ X-User-* từ client;\ngán X-User-Id / X-User-Email từ token
@@ -241,7 +289,7 @@ alt Các bước hoàn tất, không phát sinh exception
 else Exception tại bất kỳ bước nào trong khối try
   == 6. Catch chung — dừng tại điểm lỗi và bù những gì đã thực hiện ==
   ref over Service,DB
-    Thực hiện các bước ở phần 2–5 tới điểm phát sinh exception; bỏ các bước còn lại.
+    Thực hiện các bước ở phần 2-5 tới điểm phát sinh exception; bỏ các bước còn lại.
     Giữ trạng thái thực tế: savedOrder, transaction1Committed, successfullyDecrementedItems.
     Nếu lỗi voucher / điểm: đã thử xử lý CANCELLED cục bộ như chú thích ở phần 4.
   end ref
@@ -304,6 +352,7 @@ deactivate Gateway
 
 ref over Web,Gateway
   Chỉ khi createOrder trả thành công (kể cả kết quả idempotency):
+  phương thức đã được chọn / giữ mặc định ở checkout trước khi tạo đơn.
   orderApi.initiatePayment(orderId, paymentMethod) → POST /api/v1/payments/initiate.
   FE gọi bước này cho cả COD và VNPAY; chi tiết thuộc biểu đồ thanh toán.
   Nếu bước khởi tạo thanh toán lỗi, FE báo đơn đã tạo và mở chi tiết đơn.

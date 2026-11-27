@@ -1,5 +1,5 @@
 @startuml
-' Doi chieu source local ngay 06/11/2026; xem diagrams/DOI_CHIEU_2026-11-06.md.
+' UC chot va source local doi chieu ngay 24/11/2026.
 skinparam backgroundColor white
 skinparam defaultFontName Arial
 skinparam defaultFontSize 14
@@ -9,11 +9,11 @@ skinparam ArrowThickness 1
 skinparam defaultTextAlignment center
 skinparam NoteBackgroundColor #FFFBEB
 skinparam NoteBorderColor #D6B669
-skinparam actorBackgroundColor #BDE6F8
+skinparam actorBackgroundColor #7DCFF0
 skinparam actorBorderColor #365A73
 skinparam usecaseBackgroundColor #BDE6F8
 skinparam usecaseBorderColor #365A73
-skinparam rectangleBackgroundColor #EFF6FF
+skinparam rectangleBackgroundColor #BDE6F8
 skinparam rectangleBorderColor #365A73
 skinparam stateBackgroundColor #BDE6F8
 skinparam stateBorderColor #365A73
@@ -26,200 +26,112 @@ skinparam swimlaneTitleFontStyle bold
 skinparam swimlaneBorderColor #94A3B8
 
 !pragma useVerticalIf on
-title ĐẶT HÀNG — ACTIVITY CHECKOUT\nLàn trách nhiệm theo thành phần thực thi
-|Khách hàng / CheckoutPage|
+skinparam wrapWidth 230
+title UC ĐẶT HÀNG — ACTIVITY CHECKOUT\nĐịa chỉ mặc định, ba phần mở rộng và chuyển sang thanh toán
+caption Checkout trước tạo đơn; tiếp sang Payment sau khi nhận OrderResponse.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Khách hàng|
 start
-:Nhập người nhận, SĐT, địa chỉ;\nchọn voucher / điểm nếu có;
-:orderApi.previewCheckout()\n(debounce 300 ms khi đủ điều kiện);
-|OrderController / OrderServiceImpl|
-:previewCheckout(): đọc giỏ và giá hiện tại;\npreview voucher nếu có; ước tính điểm;\nOrderPricingHelper tính giá;
+:Mở trang checkout;
+|CheckoutPage / authApi|
+:Nạp giỏ và sổ địa chỉ tài khoản;
+note right
+  Tiền điều kiện tạo đơn: đăng nhập, giỏ có sản phẩm.
+  Không bắt buộc mở trang Quản lý giỏ hàng trước checkout.
+  pending_buy_now: FE có thể tự thêm sản phẩm trước khi tạo đơn.
+end note
+if (Giỏ trống sau khởi tạo?) then (có)
+  :Chuyển về /cart;
+  stop
+endif
+if (Có địa chỉ đã lưu?) then (có)
+  :Tự chọn isDefault hoặc địa chỉ đầu tiên;\nđiền tên người nhận, SĐT và địa chỉ;
+  |Khách hàng|
+  if (Muốn thay đổi địa chỉ?) then (có)
+    :Bấm Thay đổi; chọn địa chỉ khác\nhoặc Giao đến địa chỉ mới;
+    |CheckoutPage / authApi|
+    :Điền từ địa chỉ được chọn\nhoặc mở form nhập thông tin mới;
+    |Khách hàng|
+    :Nếu nhập mới: nhập tên, SĐT,\ntỉnh/thành, phường/xã, địa chỉ chi tiết;
+  endif
+else (không)
+  |Khách hàng|
+  :Nhập thông tin nhận hàng bắt buộc;
+endif
+|Khách hàng|
+if (Muốn áp dụng voucher?) then (có)
+  :Cung cấp / chọn mã voucher;
+endif
+if (Muốn dùng điểm thưởng?) then (có)
+  :Chọn số điểm muốn sử dụng;
+endif
+|CheckoutPage / authApi|
+:Gọi previewCheckout(couponCode, pointsToRedeem)\nsau debounce 300 ms khi giỏ có subtotal;
+|Hệ thống Order|
+:Đọc giỏ, kiểm tra voucher nếu có,\nước tính điểm và tính chi phí tại server;
+|CheckoutPage / authApi|
+:Hiển thị preview; nếu API lỗi dùng ước tính tại FE;
 note right
   Preview không tạo đơn, giữ tồn hoặc đổi điểm.
-  FE dùng giá dự phòng nếu preview lỗi.
-  VAT đã có trong giá, không cộng thêm.
+  Chi tiết Redis / JPA / dịch vụ ngoài: 03-sequence.
+  Các bước nạp địa chỉ / preview có thể chạy độc lập;
+  biểu đồ nhóm theo mục tiêu, không ép thứ tự các useEffect.
 end note
-|Khách hàng / CheckoutPage|
-:Xác nhận đặt hàng;\nvalidateForm(), chống gửi lặp, kiểm tra COD;
-if (Form và kiểm tra FE hợp lệ?) then (không)
-  :Hiển thị lỗi; kết thúc lần bấm;
+|Khách hàng|
+:Giữ COD mặc định hoặc chọn VNPay;\nxem lại thông tin, xác nhận đặt hàng;
+|CheckoutPage / authApi|
+:validateForm(); chống gửi lặp; kiểm tra hạn mức COD;
+if (Dữ liệu hợp lệ?) then (không)
+  :Hiển thị lỗi, không gọi tạo đơn;
   stop
 endif
-:Lưu địa chỉ nếu chọn (API riêng);\ngửi POST /api/v1/orders/checkout\nkèm Idempotency-Key;
-|OrderController / OrderServiceImpl|
-:Gateway xử lý JWT / header / provision;\n@Valid DTO, resolveUserId();
-if (Request qua kiểm tra đầu vào?) then (không)
-  :Trả HTTP lỗi trước createOrder();
+if (Địa chỉ mới và chọn lưu sổ địa chỉ?) then (có)
+  :Thử authApi.addAddress();\nlỗi lưu địa chỉ chỉ ghi log, vẫn tiếp tục;
+endif
+:POST /api/v1/orders/checkout\n{recipientName, phoneNumber, shippingAddress,\ncouponCode, pointsToRedeem, note} + Idempotency-Key;
+|Hệ thống Order|
+ :@Valid: địa chỉ / SĐT không trống;\nresolveUserId, chống tạo trùng;
+if (Đầu vào / idempotency cho phép tiếp tục?) then (không)
+  :Trả lỗi kiểm tra / yêu cầu đang xử lý;\nkhông chạy catch bù trừ tạo đơn;
   stop
 endif
-|Redis|
-:SET NX checkout:lock:{userId}:{key}\n= PROCESSING, TTL 15 phút [nếu có key];
-if (setIfAbsent trả FALSE?) then (có)
-  :GET giá trị khóa;
-  |OrderController / OrderServiceImpl|
-  if (Đọc được JSON OrderResponse?) then (có)
-    :HTTP 200, dùng lại kết quả;
-    |Khách hàng / CheckoutPage|
-    :Tiếp tục initiatePayment(orderId, method);
-  else (không)
-    :HTTP 409 DuplicateRequestException;
-    |Khách hàng / CheckoutPage|
-    :Hiển thị lỗi yêu cầu trùng;
-  endif
-  stop
+:Đọc toàn bộ giỏ; kiểm tra SĐT, active,\ngiới hạn số lượng và số đơn chưa thanh toán;
+|Hệ thống Order|
+:Giữ tồn bằng Lua từng item;\ncache thiếu thì nạp bằng InventoryGrpcClient;
+|Hệ thống Order|
+:TX1 lưu Order(PENDING) + OrderItem[];
+if (Có voucher?) then (có)
+  |Hệ thống Order|
+  :applyVoucher(orderId, ...);
+  |Hệ thống Order|
+  :Kiểm tra kết quả, tính lại giá và lưu đơn;
 endif
-|OrderController / OrderServiceImpl|
-:Khởi tạo danh sách item đã giữ;\ntransaction1Committed = false;
+if (pointsToRedeem > 0?) then (có)
+  |Hệ thống Order|
+  :Tìm profile, redeemPoints(..., orderId);
+  |Hệ thống Order|
+  :Kiểm tra kết quả, tính lại giá và lưu đơn;
+endif
+|Hệ thống Order|
+:Nếu không ưu đãi: tính và lưu giá chính thức;\nTX2 lưu OrderCreatedEvent vào Outbox;\nxóa giỏ, dựng và cache OrderResponse;
 note right
-  Từ đây là khối try của createOrder().
-  "Có lỗi?" trên sơ đồ biểu diễn exception:
-  dừng giai đoạn, bỏ các bước chưa chạy rồi sang catch.
-  Lỗi Redis ở bước idempotency nằm trước khối này.
+  Mỗi bước trên có thể ném exception và dừng luồng tại đó.
+  Nhánh lỗi bên dưới biểu diễn catch chung, không phải
+  chạy hết mọi bước rồi mới kiểm tra lỗi.
+  Idempotency trả kết quả cũ: bỏ qua các bước tạo đơn.
 end note
-:CartServiceImpl.getCart(cartKey);
-|Redis|
-:Đọc hash cart:{userId};
-|Dịch vụ gRPC / Feign|
-:ProductGrpcClient.getPriceInfo(productIds)\n→ product-service;
-|OrderController / OrderServiceImpl|
-:Dựng CartResponse từ giá hiện tại;\nkiểm tra giỏ, SĐT, quantity ≤ 5, active;
-|MariaDB / JPA|
-:OrderRepository.countByUserIdAndStatusIn()\n[PENDING, AWAITING_PAYMENT];
-|OrderController / OrderServiceImpl|
-:Kiểm tra số đơn chưa trả < 3;\nghi nhận lỗi nếu đọc / kiểm tra thất bại;
-if (Chưa có lỗi?) then (có)
-  while (Còn item và chưa phát sinh lỗi?) is (có)
-    |Redis|
-    :Đọc product:stock:{productId}:{variantId};\nvariantId null được quy về 0;
-    if (Cache tồn thiếu?) then (có)
-      :Thử khóa nạp cache NX UUID, TTL 5 giây;\ntối đa 10 lượt, mỗi lượt chờ 100 ms khi tranh khóa;
-      if (Lấy được khóa?) then (có)
-        :Đọc lại tồn sau khi có khóa;
-        if (Cache vẫn thiếu?) then (có)
-          |Dịch vụ gRPC / Feign|
-          :InventoryGrpcClient.getInventory()\n→ inventory-service;
-          |Redis|
-          :SET tồn = quantity hoặc 0 nếu !found;
-        endif
-        :finally: đọc khóa; xóa nếu UUID khớp;
-      else (không)
-        :Nếu cache vẫn thiếu: ghi nhận lỗi 503;
-      endif
-    endif
-    |OrderController / OrderServiceImpl|
-    if (Khởi tạo tồn không lỗi?) then (có)
-      |Redis|
-      :Lua stockDecrementScript\nkiểm tra và trừ tồn nguyên tử;
-      |OrderController / OrderServiceImpl|
-      if (remaining ≥ 0?) then (có)
-        :Thêm item vào successfullyDecrementedItems;
-      else (không)
-        :Ghi nhận lỗi: -2 → thiếu tồn;\n-1 / null → service unavailable;
-      endif
-    endif
-  endwhile (hết item hoặc có lỗi)
-endif
-|OrderController / OrderServiceImpl|
-if (Chưa lỗi và tất cả item đã giữ thành công?) then (có)
-  :Dựng Order(PENDING) + OrderItem[];\nchụp giá / tên / biến thể / số lượng;
-  |MariaDB / JPA|
-  :Thử TX1 TransactionTemplate:\nOrderRepository.save(order);\nOrderItemRepository.saveAll(items);
-  |OrderController / OrderServiceImpl|
-  if (TX1 commit thành công?) then (có)
-    :transaction1Committed = true;
-    if (Có couponCode?) then (có)
-      |Dịch vụ gRPC / Feign|
-      :PromotionClient.applyVoucher(orderId, ...);
-      |OrderController / OrderServiceImpl|
-      if (Kết quả voucher hợp lệ?) then (có)
-        :applyPricingToOrder(voucher);
-        |MariaDB / JPA|
-        :OrderRepository.save(order);
-      else (không)
-        |MariaDB / JPA|
-        :Thử transaction đánh dấu CANCELLED;
-        |OrderController / OrderServiceImpl|
-        :Ghi nhận lỗi voucher → catch chung;
-      endif
-    endif
-    |OrderController / OrderServiceImpl|
-    if (Chưa lỗi và pointsToRedeem > 0?) then (có)
-      |Dịch vụ gRPC / Feign|
-      :UserClient.getProfileByKeycloakId();\nUserClient.redeemPoints(userDbId, orderId, ...);
-      |OrderController / OrderServiceImpl|
-      if (Đổi điểm thành công?) then (có)
-        :applyPricingToOrder(voucher + điểm);
-        |MariaDB / JPA|
-        :OrderRepository.save(order);
-      else (không)
-        |OrderController / OrderServiceImpl|
-        :Thử markOrderCancelledAndReleaseVoucher();\nghi nhận lỗi điểm → catch chung;
-      endif
-    endif
-    |OrderController / OrderServiceImpl|
-    if (Chưa lỗi, không coupon và không dùng điểm?) then (có)
-      :applyPricingToOrder(0, 0, 0);
-      |MariaDB / JPA|
-      :OrderRepository.save(order);
-    endif
-    |OrderController / OrderServiceImpl|
-    if (Chưa có lỗi?) then (có)
-      |MariaDB / JPA|
-      :Thử TX2 TransactionTemplate:\nOutboxEventRepository.save(OrderCreatedEvent);
-      note right
-        TX1, các lần lưu giá và TX2 là các transaction riêng.
-        CDC chuyển Outbox sang Kafka bất đồng bộ.
-      end note
-    endif
-    |OrderController / OrderServiceImpl|
-    if (TX2 commit và chưa có lỗi?) then (có)
-      :CartServiceImpl.clearCart(cartKey, null);
-      |Redis|
-      :DELETE cartKey;
-      |OrderController / OrderServiceImpl|
-      :Nếu xóa giỏ không lỗi: CartEventProducer\nthử gửi CLEAR_CART không chờ Kafka ack;\nconvertToResponse();
-      note right
-        Lỗi trong try kể cả sau TX2 vẫn đi catch chung.
-        Lỗi gửi hành vi đồng bộ được producer bắt và ghi log.
-      end note
-    endif
-  endif
-endif
-|OrderController / OrderServiceImpl|
-if (Toàn bộ khối try hoàn tất?) then (có)
-  |Redis|
-  :Thử lưu JSON response vào lockKey, TTL 15 phút;\nlỗi cache response chỉ ghi log;
-  |OrderController / OrderServiceImpl|
-  :HTTP 200 ApiResponse<OrderResponse>;
-  |Khách hàng / CheckoutPage|
-  :initiatePayment(orderId, COD hoặc VNPAY);\nchi tiết trong bộ thanh toán;
-  stop
-else (exception)
-  if (TX1 đã commit và savedOrder khác null?) then (có)
-    |MariaDB / JPA|
-    :Thử transaction bù trừ:\nfindById; nếu tìm thấy, CANCELLED nếu cần\n+ Outbox OrderCancelledEvent(items đã giữ);
-    |OrderController / OrderServiceImpl|
-    if (Transaction bù trừ không ném lỗi?) then (có)
-      |Dịch vụ gRPC / Feign|
-      :returnVoucherForOrder(): release rồi restore;\nrefundPointsForOrder(): tìm profile rồi hoàn theo orderId;
-      |OrderController / OrderServiceImpl|
-      :Lỗi trả voucher / điểm → thử lưu CompensationTask;\nlỗi bù trừ được ghi log;
-    else (không)
-      :Ghi log; bỏ các bước bù trừ tiếp theo trong khối này;
-    endif
-    note right
-      Không cộng Redis trực tiếp sau TX1 commit.
-      inventory-service xử lý tồn qua sự kiện hủy.
-    end note
-  else (TX1 chưa commit)
-    |Redis|
-    :Với từng item đã giữ: Lua stockIncrementScript;\nkey thiếu thì bỏ qua; lỗi từng item chỉ ghi log;
-  endif
-  |Redis|
-  :DELETE khóa idempotency nếu có;
-  |OrderController / OrderServiceImpl|
-  :Ném lại exception; GlobalExceptionHandler\nánh xạ HTTP 400 / 503 / 500;
-  |Khách hàng / CheckoutPage|
+if (Tạo đơn / lấy kết quả cũ thành công?) then (không)
+  :Bù trừ theo mức đã thực hiện;\ntrước TX1 commit: trả tồn Redis đã giữ;\nsau commit: thử hủy + Outbox, trả voucher / điểm;
+  |CheckoutPage / authApi|
   :Hiển thị lỗi đặt hàng;
   stop
 endif
+|CheckoutPage / authApi|
+:Nhận OrderResponse; tự gọi initiatePayment()\nvới phương thức đã chọn;
+note right
+  Hai API riêng; lỗi khởi tạo thanh toán không xóa đơn.
+  Hủy đơn sau tạo là UC độc lập: xem 07-activity-huy-don.
+  Thanh toán là luồng tiếp theo, không phải include từ Đặt hàng
+  trên UC tổng đã chốt. Chi tiết: thanh-toan/02-activity.
+end note
+stop
 @enduml

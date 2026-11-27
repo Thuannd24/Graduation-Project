@@ -34,6 +34,6 @@ Dockerfile   text eol=lf
 *.png        binary
 *.jpg        binary
 *.jpeg       binary
-*.gif        binary
+*.gif        binary`
 *.ico        binary
 *.pdf        binary

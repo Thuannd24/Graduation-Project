@@ -1,0 +1,42 @@
+@startuml
+' Sơ đồ máy trạng thái (State Diagram) — Vòng đời Đơn hàng (Mức nghiệp vụ)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 15
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam stateBackgroundColor #7DCFF0
+skinparam stateBorderColor #000000
+skinparam stateBorderThickness 1
+
+hide empty description
+
+title BIỂU ĐỒ TRẠNG THÁI — VÒNG ĐỜI ĐƠN HÀNG
+
+state "Chờ thanh toán\n(Pending)" as Pending
+state "Đã xác nhận\n(Confirmed)" as Confirmed
+state "Đang giao hàng\n(Shipped)" as Shipped
+state "Giao thành công\n(Delivered)" as Delivered
+state "Đã hủy\n(Cancelled)" as Cancelled
+
+[*] --> Pending : Khách hàng đặt hàng
+
+Pending --> Confirmed : Thanh toán thành công (VNPay)\nhoặc chọn COD
+Pending --> Cancelled : Khách hàng hủy đơn\nhoặc quá hạn thanh toán
+
+Confirmed --> Shipped : Nhân viên xuất kho & bàn giao bưu tá
+Confirmed --> Cancelled : Khách hàng hủy trước khi giao hàng
+
+Shipped --> Delivered : Bưu tá phát hàng thành công
+Shipped --> Cancelled : Giao hàng thất bại / Khách từ chối nhận
+
+Delivered --> [*] : Đơn hàng hoàn tất
+Cancelled --> [*] : Đơn hàng kết thúc
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

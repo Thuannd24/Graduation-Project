@@ -1,0 +1,146 @@
+@startuml
+' Sơ đồ tuần tự thiết kế chi tiết (Design Sequence Diagram) — Hủy đơn hàng & Hoàn tiền liên thông
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md (Mục 7 & 9.4)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+skinparam sequenceParticipantBackgroundColor #7ACFF5
+skinparam sequenceParticipantBorderColor #000000
+skinparam sequenceParticipantBorderThickness 1.2
+skinparam sequenceParticipantFontStyle bold
+skinparam sequenceActorBackgroundColor #7ACFF5
+skinparam sequenceActorBorderColor #000000
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #7ACFF5
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceGroupBorderColor #000000
+skinparam sequenceGroupBorderThickness 1.2
+skinparam sequenceGroupFontStyle bold
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam NoteFontStyle normal
+hide footbox
+autonumber
+
+title THIẾT KẾ TUẦN TỰ CHI TIẾT (DESIGN SEQUENCE DIAGRAM) — HỦY ĐƠN & HOÀN TIỀN LIÊN THÔNG
+
+actor "Khách hàng" as Customer
+actor "Nhân viên / Admin" as Staff
+boundary "OrderDetailPage\n(React View)" as View
+control "API Gateway /\nOrderController" as Ctrl
+control "OrderService\nImpl" as OrderSvc
+database "Redis Cache /\nLua Script" as Redis
+control "PaymentService\nImpl" as PaySvc
+database "Order DB /\nRepository" as OrderDB
+database "Payment DB /\nRepository" as PayDB
+control "PaymentScheduler\n(Worker hoàn tiền)" as Worker
+participant "Cổng thanh toán\nVNPay Sandbox" as VNPay
+queue "Kafka Outbox\nEvent Broker" as Kafka
+
+alt Khách hàng tự hủy đơn chưa giao vận (PENDING / AWAITING_PAYMENT / CONFIRMED)
+  Customer -> View : Bấm "Hủy đơn hàng", chọn lý do hủy
+  activate Customer
+  activate View
+  View -> Ctrl : POST /api/v1/orders/{id}/cancel (JWT, reasonCode, reason)
+  activate Ctrl
+  Ctrl -> OrderSvc : cancelOrder(id, userId, reason)
+  activate OrderSvc
+
+  OrderSvc -> OrderSvc : validateCancelRules(owner match, status in CUSTOMER_CANCELLABLE)
+  OrderSvc -> OrderDB : Local TX: update status = CANCELLED & saveOutbox(OrderCancelledEvent)
+  activate OrderDB
+  OrderDB --> OrderSvc : commit TX
+  deactivate OrderDB
+
+  OrderSvc -> Redis : INCRBY product:stock:{id}:{variantId} (Hoàn lại tồn kho khả dụng)
+  OrderSvc -> OrderSvc : refundLoyaltyPoints() qua UserClient & releaseVoucher()
+  OrderSvc --> Ctrl : return OrderResponse(CANCELLED)
+  Ctrl --> View : HTTP 200 OK
+  View --> Customer : Hiển thị: Hủy đơn hàng thành công!
+
+else Nhân viên hủy khi đơn đang giao vận (SHIPPED)
+  Staff -> View : Chọn đơn SHIPPED, chọn lý do khách từ chối / bom hàng
+  activate Staff
+  View -> Ctrl : POST /api/v1/orders/{id}/cancel (ROLE_STAFF/ADMIN)
+  Ctrl -> OrderSvc : cancelOrderByAdmin(id, staffId, reason)
+
+  OrderSvc -> OrderDB : Local TX: update status = RETURNING & saveOutbox(OrderReturningEvent)
+  activate OrderDB
+  OrderDB --> OrderSvc : commit TX
+  deactivate OrderDB
+  OrderSvc --> Ctrl : return OrderResponse(RETURNING)
+  Ctrl --> View : HTTP 200 OK
+  View --> Staff : Cập nhật trạng thái: RETURNING (Chờ bưu tá hoàn hàng)
+
+  == Sau khi kiện hàng hoàn về đến kho ==
+  Staff -> View : Kiểm tra kiện hàng thực tế, bấm "Xác nhận nhận hàng hoàn"
+  View -> Ctrl : PUT /api/v1/orders/{id}/return-received
+  Ctrl -> OrderSvc : confirmReturnReceived(id)
+  OrderSvc -> OrderDB : Local TX: update status = RETURNED & saveOutbox(OrderCancelledEvent)
+  activate OrderDB
+  OrderDB --> OrderSvc : commit TX
+  deactivate OrderDB
+  OrderSvc -> Redis : Hoàn lại số lượng kho thực tế & nạp lại Redis cache
+  OrderSvc --> Ctrl : return OrderResponse(RETURNED)
+  Ctrl --> View : HTTP 200 OK
+  deactivate Staff
+end
+
+deactivate OrderSvc
+deactivate Ctrl
+
+== Tiến trình hoàn tiền tự động qua Kafka Event ==
+
+OrderDB ->> Kafka : Debezium CDC phát OrderCancelledEvent lên topic order-events
+Kafka ->> PaySvc : OrderKafkaConsumer tiếp nhận OrderCancelledEvent
+activate PaySvc
+
+PaySvc -> PayDB : findByOrderId(orderId)
+activate PayDB
+PayDB --> PaySvc : return Payment
+deactivate PayDB
+
+alt Đơn thanh toán VNPay đã trả tiền (Payment status = SUCCESS)
+  PaySvc -> PayDB : save Refund(status = PENDING, amount = remaining)
+  activate PayDB
+  PayDB --> PaySvc : commit
+  deactivate PayDB
+
+  Worker -> PayDB : Quét định kỳ Refund có status = PENDING
+  activate PayDB
+  PayDB --> Worker : Trả về danh sách Refund chờ xử lý
+  deactivate PayDB
+
+  Worker -> VNPay : POST vnpQueryUrl (gọi API refund transaction VNPay)
+  activate VNPay
+  VNPay --> Worker : Kết quả hoàn tiền từ cổng VNPay
+  deactivate VNPay
+
+  alt Cổng VNPay hoàn tiền thành công (vnp_ResponseCode = 00)
+    Worker -> PayDB : update Refund status = SUCCESS & Payment status = REFUNDED
+  else Cổng VNPay từ chối / Lỗi mạng
+    Worker -> PayDB : update Refund status = PENDING_MANUAL (Chờ Admin can thiệp tay)
+  end
+else Đơn COD hoặc đơn chưa thanh toán
+  PaySvc -> PayDB : update Payment status = CANCELLED (Không cần gọi cổng hoàn tiền)
+end
+
+deactivate PaySvc
+deactivate View
+deactivate Customer
+
+legend bottom
+  Thiết kế Tuần tự chi tiết (Design Sequence Diagram) thể hiện đầy đủ các tầng kỹ thuật theo mã nguồn.
+  Tuân thủ chuẩn Mục 7 & 9.4 trong docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md.
+endlegend
+right footer Powered By Visual Paradigm Community Edition
+@enduml

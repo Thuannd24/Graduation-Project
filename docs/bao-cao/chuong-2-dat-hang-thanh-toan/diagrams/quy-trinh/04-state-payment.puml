@@ -1,0 +1,39 @@
+@startuml
+' Sơ đồ máy trạng thái (State Diagram) — Vòng đời Giao dịch Thanh toán (Mức nghiệp vụ)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundcorner 15
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam stateBackgroundColor #7DCFF0
+skinparam stateBorderColor #000000
+skinparam stateBorderThickness 1
+
+hide empty description
+
+title BIỂU ĐỒ TRẠNG THÁI — VÒNG ĐỜI THANH TOÁN
+
+state "Chờ thanh toán\n(Pending)" as Pending
+state "Thanh toán thành công\n(Success)" as Success
+state "Thanh toán thất bại\n(Failed)" as Failed
+state "Đã hoàn tiền\n(Refunded)" as Refunded
+
+[*] --> Pending : Khởi tạo thanh toán (COD / VNPay)
+
+Pending --> Success : VNPay xác nhận thành công\nhoặc Bưu tá thu tiền COD
+Pending --> Failed : Giao dịch bị từ chối / Khách hủy tại cổng
+
+Failed --> Pending : Khách hàng bấm thanh toán lại\nhoặc đổi sang COD
+
+Success --> Refunded : Đơn hàng bị hủy / Khách trả hàng
+Failed --> [*] : Quá hạn thời gian thanh toán
+Success --> [*] : Giao dịch hoàn tất
+Refunded --> [*] : Hoàn trả tiền thành công
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

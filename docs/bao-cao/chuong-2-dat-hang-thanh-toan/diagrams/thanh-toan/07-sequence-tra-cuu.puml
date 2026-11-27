@@ -1,0 +1,90 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+skinparam sequenceParticipantBackgroundColor #BDE6F8
+skinparam sequenceParticipantBorderColor #365A73
+skinparam sequenceLifeLineBorderColor #94A3B8
+skinparam sequenceGroupBackgroundColor #EFF6FF
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 180
+hide footbox
+autonumber
+
+title UC XEM KẾT QUẢ / TRA CỨU GIAO DỊCH — SEQUENCE\nKhách hàng và Nhân viên theo bản chốt
+caption Đọc kết quả / tra cứu sau các thao tác; không làm thay đổi trạng thái đơn.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+actor "Khách hàng" as Customer
+actor "Nhân viên" as Staff
+boundary "OrderDetailPage / orderApi" as Detail
+boundary "AdminDashboardPage / TransactionsTab" as Dashboard
+control "PaymentController" as Controller
+control "AdminPaymentController" as AdminController
+control "PaymentServiceImpl" as Service
+participant "order-service\nOrder summary" as Order
+entity "PaymentRepository" as Payments
+database "MariaDB\necommerce_payment_db" as DB
+alt Khách xem kết quả thanh toán của đơn
+  Customer -> Detail : Mở chi tiết đơn / quay về từ VNPay
+  Detail -> Controller : GET /api/v1/payments/order/{orderId}/status, JWT
+  Controller -> Service : getPaymentStatus(orderId, callerId, isAdminOrStaff)
+  Service -> Order : fetchOrderSummary(orderId), best effort
+  Order --> Service : Chủ đơn, orderStatus, hạn hoặc lỗi
+  Service -> Payments : findByOrderId(orderId)
+  Payments -> DB : SELECT payment
+  Payments --> Service : Payment hoặc không có
+  Service -> Service : Kiểm tra quyền; suy result, canRetry, canSwitchToCod
+  Service --> Controller : PaymentStatusResponse / lỗi quyền
+  Controller --> Detail : Kết quả thật hoặc HTTP 403
+  Detail --> Customer : Hiển thị trạng thái, gồm kết quả hoàn tự động
+  note over Detail,Service
+    Không tin kết quả trên query URL. FE có thể poll 2 giây, tối đa 5 lượt
+    khi result=PENDING và !canRetry. NOT_INITIATED là kết quả API, không phải trạng thái DB.
+  end note
+else Nhân viên tra cứu giao dịch / xem kết quả
+  Staff -> Dashboard : Mở khu vực vận hành / tab giao dịch
+  Dashboard -> AdminController : GET /api/v1/admin/payments?page=0&size=1000, JWT
+  AdminController -> AdminController : @PreAuthorize ADMIN hoặc STAFF; actor trong hình là STAFF
+  break Không đủ quyền
+    AdminController --> Dashboard : HTTP 403
+  end
+  AdminController -> Service : getAllPayments(pageable)
+  Service -> Payments : findAll(pageable)
+  Payments -> DB : SELECT payments, phân trang
+  Payments --> Service : Page<Payment>
+  Service --> AdminController : Page<PaymentResponse>
+  AdminController --> Dashboard : ApiResponse.success(page)
+  Dashboard -> Dashboard : Lọc / sắp xếp / phân trang dữ liệu đã tải
+  Dashboard --> Staff : Danh sách giao dịch
+  Staff -> Dashboard : Chọn một giao dịch để xem chi tiết kết quả
+  Dashboard -> Dashboard : setSelectedTx(tx); mở modal từ dữ liệu hiện có
+  Dashboard --> Staff : Trạng thái, phương thức, số tiền và thông tin liên quan
+  note over Dashboard,AdminController
+    Modal không tạo thêm API xem trạng thái chỉ vì mở chi tiết.
+    Backend vẫn cho STAFF gọi GET /payments/order/{id}/status nếu cần.
+    Không mô tả tìm kiếm tại server hoặc thao tác STAFF hoàn tiền.
+  end note
+end
+@enduml

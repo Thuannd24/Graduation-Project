@@ -1,0 +1,2936 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+The content has been processed where content has been compressed (code blocks are separated by ⋮---- delimiter).
+
+================================================================
+File Summary
+================================================================
+
+Purpose:
+--------
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+
+File Format:
+------------
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Multiple file entries, each consisting of:
+  a. A separator line (================)
+  b. The file path (File: path/to/file)
+  c. Another separator line
+  d. The full contents of the file
+  e. A blank line
+
+Usage Guidelines:
+-----------------
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+
+Notes:
+------
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: .agent/context/**
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Content has been compressed - code blocks are separated by ⋮---- delimiter
+- Files are sorted by Git change count (files with more changes are at the bottom)
+
+Additional Info:
+----------------
+
+================================================================
+Directory Structure
+================================================================
+client/PromotionClient.java
+client/PromotionClientFallbackFactory.java
+client/UserClient.java
+client/UserClientFallbackFactory.java
+config/FeignInternalApiConfig.java
+config/InternalApiKeyFilter.java
+config/KafkaConfig.java
+config/RedisConfig.java
+config/RedisLuaScripts.java
+config/SecurityConfig.java
+controller/CartController.java
+controller/InternalOrderController.java
+controller/OrderController.java
+controller/PublicShippingWebhookController.java
+dto/ApiResponse.java
+dto/request/CancelOrderRequest.java
+dto/request/CartItemRequest.java
+dto/request/CheckoutPreviewRequest.java
+dto/request/CheckoutRequest.java
+dto/request/ShippingWebhookRequest.java
+dto/response/CartItemResponse.java
+dto/response/CartResponse.java
+dto/response/CheckoutPreviewResponse.java
+dto/response/OrderItemResponse.java
+dto/response/OrderResponse.java
+dto/response/OrderSummaryDto.java
+dto/response/WarrantyItemResponse.java
+entity/CompensationTask.java
+entity/Order.java
+entity/OrderItem.java
+entity/OutboxEvent.java
+entity/UserEvent.java
+event/CartUpdatedEvent.java
+event/consumer/InventoryKafkaConsumer.java
+event/consumer/PaymentKafkaConsumer.java
+event/OrderCancelledEvent.java
+event/OrderConfirmedEvent.java
+event/OrderCreatedEvent.java
+event/producer/CartEventProducer.java
+exception/BusinessRuleException.java
+exception/DuplicateRequestException.java
+exception/GlobalExceptionHandler.java
+exception/InsufficientStockException.java
+exception/InvalidCouponException.java
+exception/InvalidOrderStateException.java
+exception/ResourceNotFoundException.java
+exception/ServiceUnavailableException.java
+grpc/InventoryGrpcClient.java
+grpc/ProductGrpcClient.java
+OrderServiceApplication.java
+repository/CompensationTaskRepository.java
+repository/OrderItemRepository.java
+repository/OrderRepository.java
+repository/OutboxEventRepository.java
+scheduler/CompensationRetryScheduler.java
+scheduler/OrderExpiryScheduler.java
+scheduler/OutboxCleanupScheduler.java
+service/CartService.java
+service/impl/CartServiceImpl.java
+service/impl/OrderServiceImpl.java
+service/OrderService.java
+support/AuthenticatedUserResolver.java
+support/OrderPolicy.java
+support/OrderPricingHelper.java
+support/OrderStatusMachine.java
+support/ShippingFeeCalculator.java
+support/ShippingWebhookSigner.java
+
+================================================================
+Files
+================================================================
+
+================
+File: client/PromotionClient.java
+================
+public interface PromotionClient {
+⋮----
+ApiResponse<VoucherApplyResult> previewVoucher(@RequestBody VoucherApplyRequest request);
+⋮----
+ApiResponse<VoucherApplyResult> applyVoucher(@RequestBody VoucherApplyRequest request);
+⋮----
+ApiResponse<Void> redeemVoucher(@RequestBody VoucherOrderActionRequest request);
+⋮----
+ApiResponse<Void> releaseVoucher(@RequestBody VoucherOrderActionRequest request);
+⋮----
+/** Trả voucher (RESERVED/USED -> UNUSED nếu còn hạn) khi đơn bị hủy trước khi giao vận. Idempotent.
+     *  data: {orderId, result: RESTORED | EXPIRED | NOT_FOUND | NOT_APPLICABLE | IGNORED}. */
+⋮----
+ApiResponse<java.util.Map<String, Object>> restoreVoucher(@RequestBody VoucherOrderActionRequest request);
+⋮----
+class VoucherApplyRequest {
+⋮----
+/** Product IDs trong đơn hàng/giỏ hàng hiện tại — dùng để kiểm tra ràng buộc
+         *  danh mục/sản phẩm của voucher ở promotion-service. */
+⋮----
+class VoucherApplyResult {
+⋮----
+class VoucherOrderActionRequest {
+
+================
+File: client/PromotionClientFallbackFactory.java
+================
+public class PromotionClientFallbackFactory implements FallbackFactory<PromotionClient> {
+⋮----
+public PromotionClient create(Throwable cause) {
+return new PromotionClient() {
+⋮----
+public ApiResponse<VoucherApplyResult> previewVoucher(VoucherApplyRequest request) {
+log.error("promotion-service unavailable for preview: {}", cause.getMessage());
+return ApiResponse.error("SERVICE_UNAVAILABLE", "Không thể xem trước mã voucher lúc này.");
+⋮----
+public ApiResponse<VoucherApplyResult> applyVoucher(VoucherApplyRequest request) {
+log.error("promotion-service unavailable for apply: {}", cause.getMessage());
+return ApiResponse.error("SERVICE_UNAVAILABLE", "Không thể áp dụng mã voucher lúc này.");
+⋮----
+public ApiResponse<Void> redeemVoucher(VoucherOrderActionRequest request) {
+log.error("promotion-service unavailable for redeem orderId={}: {}",
+request != null ? request.getOrderId() : null, cause.getMessage());
+return ApiResponse.error("SERVICE_UNAVAILABLE", "Không thể xác nhận voucher.");
+⋮----
+public ApiResponse<Void> releaseVoucher(VoucherOrderActionRequest request) {
+log.error("promotion-service unavailable for release orderId={}: {}",
+⋮----
+return ApiResponse.error("SERVICE_UNAVAILABLE", "Không thể giải phóng voucher.");
+⋮----
+public ApiResponse<java.util.Map<String, Object>> restoreVoucher(VoucherOrderActionRequest request) {
+log.error("promotion-service unavailable for restore orderId={}: {}",
+⋮----
+return ApiResponse.error("SERVICE_UNAVAILABLE", "Không thể trả lại voucher.");
+
+================
+File: client/UserClient.java
+================
+public interface UserClient {
+⋮----
+ApiResponse<InternalUserProfile> getProfileByKeycloakId(@PathVariable("keycloakUserId") String keycloakUserId);
+⋮----
+ApiResponse<PointRedeemResult> redeemPoints(
+⋮----
+ApiResponse<PointRefundResult> refundPoints(
+⋮----
+class InternalUserProfile {
+⋮----
+class PointRedeemRequest {
+⋮----
+class PointRedeemResult {
+⋮----
+class PointRefundRequest {
+⋮----
+class PointRefundResult {
+
+================
+File: client/UserClientFallbackFactory.java
+================
+public class UserClientFallbackFactory implements FallbackFactory<UserClient> {
+⋮----
+public UserClient create(Throwable cause) {
+return new UserClient() {
+⋮----
+public ApiResponse<InternalUserProfile> getProfileByKeycloakId(String keycloakUserId) {
+log.error("user-service unavailable for keycloak profile {}: {}", keycloakUserId, cause.getMessage());
+return ApiResponse.error("FALLBACK", "user-service unavailable");
+⋮----
+public ApiResponse<PointRedeemResult> redeemPoints(Long userId, PointRedeemRequest request) {
+log.error("user-service unavailable for redeem userId={} orderId={}: {}",
+userId, request != null ? request.getOrderId() : null, cause.getMessage());
+return ApiResponse.error("FALLBACK", "Không thể đổi điểm lúc này.");
+⋮----
+public ApiResponse<PointRefundResult> refundPoints(Long userId, PointRefundRequest request) {
+log.error("user-service unavailable for refund userId={} orderId={}: {}",
+⋮----
+return ApiResponse.error("FALLBACK", "Không thể hoàn điểm lúc này.");
+
+================
+File: config/FeignInternalApiConfig.java
+================
+public class FeignInternalApiConfig {
+⋮----
+public RequestInterceptor internalApiKeyInterceptor(@Value("${app.internal.api-key:}") String internalApiKey) {
+⋮----
+if (internalApiKey != null && !internalApiKey.isBlank()) {
+template.header("X-Internal-Api-Key", internalApiKey);
+
+================
+File: config/InternalApiKeyFilter.java
+================
+public class InternalApiKeyFilter extends OncePerRequestFilter {
+⋮----
+protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+⋮----
+if (!request.getRequestURI().startsWith("/api/internal/")) {
+filterChain.doFilter(request, response);
+⋮----
+if (internalApiKey == null || internalApiKey.isBlank()) {
+⋮----
+String provided = request.getHeader("X-Internal-Api-Key");
+if (internalApiKey.equals(provided)) {
+⋮----
+response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"Invalid internal API key\"}");
+
+================
+File: config/KafkaConfig.java
+================
+public class KafkaConfig {
+⋮----
+public ProducerFactory<String, String> producerFactory() {
+⋮----
+configProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+configProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+configProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+configProps.put(ProducerConfig.ACKS_CONFIG, "all");
+configProps.put(ProducerConfig.RETRIES_CONFIG, 3);
+configProps.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 1);
+configProps.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+⋮----
+public KafkaTemplate<String, String> kafkaTemplate() {
+return new KafkaTemplate<>(producerFactory());
+⋮----
+public ConsumerFactory<String, String> consumerFactory() {
+⋮----
+props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+⋮----
+public DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafkaTemplate) {
+// Send failed messages to <original-topic>.DLT
+DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate);
+⋮----
+// Retry 3 times (1 initial execution + 2 retries), with 2 seconds delay
+FixedBackOff fixedBackOff = new FixedBackOff(2000L, 2L);
+⋮----
+DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, fixedBackOff);
+⋮----
+// Do not retry on malformed JSON or invalid argument exceptions (send immediately to DLQ)
+errorHandler.addNotRetryableExceptions(com.fasterxml.jackson.core.JsonProcessingException.class);
+errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
+⋮----
+public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+⋮----
+factory.setConsumerFactory(consumerFactory);
+factory.setCommonErrorHandler(errorHandler);
+factory.setConcurrency(3);
+factory.getContainerProperties().setAckMode(
+
+================
+File: config/RedisConfig.java
+================
+public class RedisConfig {
+⋮----
+public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {
+⋮----
+template.setConnectionFactory(connectionFactory);
+⋮----
+// String serializer for keys
+StringRedisSerializer stringSerializer = new StringRedisSerializer();
+template.setKeySerializer(stringSerializer);
+template.setHashKeySerializer(stringSerializer);
+⋮----
+// JSON serializer for values
+ObjectMapper objectMapper = new ObjectMapper();
+objectMapper.registerModule(new JavaTimeModule());
+GenericJackson2JsonRedisSerializer jsonSerializer = new GenericJackson2JsonRedisSerializer(objectMapper);
+⋮----
+template.setValueSerializer(jsonSerializer);
+template.setHashValueSerializer(jsonSerializer);
+⋮----
+template.afterPropertiesSet();
+
+================
+File: config/RedisLuaScripts.java
+================
+/**
+ * Redis Lua Scripts Configuration for atomic stock operations
+ * Prevents race conditions in concurrent checkout scenarios
+ */
+⋮----
+public class RedisLuaScripts {
+⋮----
+/**
+     * Atomic stock decrement script
+     * Returns:
+     *   >= 0: remaining stock after decrement (success)
+     *   -1: cache miss (key doesn't exist)
+     *   -2: insufficient stock
+     */
+⋮----
+public DefaultRedisScript<Long> stockDecrementScript() {
+⋮----
+script.setResultType(Long.class);
+script.setScriptText(
+⋮----
+/**
+     * Atomic stock increment script (for cancel/refund)
+     * Returns:
+     *   >= 0: new stock after increment (success)
+     *   -1: cache miss (key doesn't exist, skip increment)
+     */
+⋮----
+public DefaultRedisScript<Long> stockIncrementScript() {
+
+================
+File: config/SecurityConfig.java
+================
+public class SecurityConfig {
+⋮----
+public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+⋮----
+.csrf(csrf -> csrf.disable())
+.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+.authorizeHttpRequests(auth -> auth
+.requestMatchers("/api/internal/**", "/actuator/health", "/api/v1/orders/public/**", "/api/v1/public/orders/**").permitAll()
+.requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "STAFF")
+.anyRequest().authenticated()
+⋮----
+.oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthConverter())));
+return http.build();
+⋮----
+public JwtAuthenticationConverter jwtAuthConverter() {
+JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
+if (realmAccess == null || !realmAccess.containsKey("roles")) return List.of();
+⋮----
+List<String> roles = (List<String>) realmAccess.get("roles");
+return roles.stream()
+.map(r -> r.toUpperCase())
+.map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
+.map(SimpleGrantedAuthority::new)
+.collect(Collectors.toList());
+
+================
+File: controller/CartController.java
+================
+public class CartController {
+⋮----
+public ApiResponse<CartResponse> getCart(@RequestHeader(value = "X-User-Id", defaultValue = "anonymous") String userId) {
+return ApiResponse.success(cartService.getCart(userId));
+⋮----
+public ApiResponse<CartResponse> addItemToCart(
+⋮----
+return ApiResponse.success(cartService.addItemToCart(userId, sessionId, request));
+⋮----
+public ApiResponse<CartResponse> updateItemQuantity(
+⋮----
+return ApiResponse.success(cartService.updateItemQuantity(userId, sessionId, productId, variantId, quantity));
+⋮----
+public ApiResponse<CartResponse> removeItemFromCart(
+⋮----
+return ApiResponse.success(cartService.removeItemFromCart(userId, sessionId, productId, variantId));
+⋮----
+public ApiResponse<Void> clearCart(
+⋮----
+cartService.clearCart(userId, sessionId);
+return ApiResponse.success(null);
+
+================
+File: controller/InternalOrderController.java
+================
+public class InternalOrderController {
+⋮----
+public ApiResponse<Boolean> checkEligibleReview(
+⋮----
+log.info("Internal check eligible review - userId: {}, productId: {}, orderId: {}", userId, productId, orderId);
+⋮----
+Order order = orderRepository.findById(orderId).orElse(null);
+⋮----
+log.warn("Order not found: {}", orderId);
+return ApiResponse.success(false);
+⋮----
+if (!order.getUserId().equals(userId)) {
+log.warn("Order {} does not belong to user {}", orderId, userId);
+⋮----
+// Chỉ người đã NHẬN hàng mới được đánh giá: đơn phải DELIVERED (COMPLETED giữ cho dữ liệu cũ).
+// Đơn SHIPPED (đang giao, có thể bị hoàn) không còn đủ điều kiện.
+String status = order.getStatus();
+if (!"DELIVERED".equalsIgnoreCase(status) && !"COMPLETED".equalsIgnoreCase(status)) {
+log.warn("Order {} is in status {}, not eligible for review", orderId, status);
+⋮----
+List<OrderItem> items = orderItemRepository.findByOrderId(orderId);
+boolean containsProduct = items.stream().anyMatch(item -> item.getProductId().equals(productId));
+⋮----
+log.warn("Order {} does not contain product {}", orderId, productId);
+⋮----
+return ApiResponse.success(true);
+⋮----
+public ApiResponse<BigDecimal> getTotalSpending(
+⋮----
+log.info("Internal get total spending - userId: {}, days: {}", userId, days);
+LocalDateTime startDate = LocalDateTime.now().minusDays(days);
+BigDecimal total = orderRepository.sumFinalAmountByUserIdAndCreatedAtAfter(userId, startDate);
+return ApiResponse.success(total);
+⋮----
+public ApiResponse<OrderSummaryDto> getOrderSummary(
+⋮----
+log.info("Internal get order summary - orderId: {}", orderId);
+⋮----
+return ApiResponse.success(null);
+⋮----
+List<Long> productIds = orderItemRepository.findByOrderId(orderId).stream()
+.map(OrderItem::getProductId)
+.distinct()
+.toList();
+⋮----
+OrderSummaryDto.builder()
+.orderId(order.getId())
+.userId(order.getUserId())
+.status(order.getStatus())
+.totalAmount(order.getTotalAmount())
+.finalAmount(order.getFinalAmount())
+.shippingAddress(order.getShippingAddress())
+.phoneNumber(order.getPhoneNumber())
+.productIds(productIds)
+.recipientName(order.getRecipientName())
+.paymentDeadline(order.getCreatedAt() != null
+? order.getCreatedAt().plusMinutes(
+⋮----
+.build();
+return ApiResponse.success(summary);
+
+================
+File: controller/OrderController.java
+================
+public class OrderController {
+⋮----
+public ApiResponse<CheckoutPreviewResponse> previewCheckout(
+⋮----
+return ApiResponse.success(orderService.previewCheckout(userResolver.resolveUserId(userId), request));
+⋮----
+public ApiResponse<OrderResponse> checkout(
+⋮----
+String resolvedUserId = userResolver.resolveUserId(userId);
+return ApiResponse.success(orderService.createOrder(resolvedUserId, request, idempotencyKey, userEmail));
+⋮----
+public ApiResponse<OrderResponse> getOrder(
+⋮----
+return ApiResponse.success(orderService.getOrder(id, userResolver.resolveUserId(userId),
+userResolver.resolveRolesHeader(rolesHeader)));
+⋮----
+public ApiResponse<List<OrderResponse>> getUserOrders(
+⋮----
+return ApiResponse.success(orderService.getOrdersByUser(userResolver.resolveUserId(userId),
+⋮----
+public ApiResponse<List<WarrantyItemResponse>> getMyWarranty(
+⋮----
+return ApiResponse.success(orderService.getMyWarranty(userResolver.resolveUserId(userId)));
+⋮----
+/**
+     * Hủy đơn. Body bắt buộc: {"reasonCode": "CHANGED_MIND" | ... | "OTHER", "reason": "..."} (OTHER cần reason).
+     * Khách chỉ hủy được khi đơn chưa giao vận (PENDING / AWAITING_PAYMENT / CONFIRMED). Admin/staff hủy đơn
+     * SHIPPED -> RETURNING (chờ hoàn hàng). Trả về đơn sau khi hủy.
+     */
+⋮----
+public ApiResponse<OrderResponse> cancelOrder(
+⋮----
+String reasonCode = request != null ? request.getReasonCode() : null;
+String reason = request != null ? request.getReason() : null;
+return ApiResponse.success(orderService.cancelOrder(id, userResolver.resolveUserId(userId), userEmail,
+userResolver.resolveRolesHeader(rolesHeader), reasonCode, reason));
+⋮----
+/** Chính sách đặt hàng cho giao diện: phí ship, ngưỡng freeship, hạn mức COD, giới hạn số lượng, lý do hủy. */
+⋮----
+public ApiResponse<Map<String, Object>> getOrderPolicy() {
+⋮----
+policy.put("shippingFee", ShippingFeeCalculator.DEFAULT_SHIPPING_FEE);
+policy.put("freeShippingThreshold", ShippingFeeCalculator.FREE_SHIPPING_THRESHOLD);
+policy.put("codMaxAmount", OrderPricingHelper.COD_MAX_AMOUNT);
+policy.put("vatIncluded", true);
+policy.put("vatRate", OrderPricingHelper.VAT_RATE);
+policy.put("maxQuantityPerItem", OrderPolicy.MAX_QUANTITY_PER_ITEM);
+policy.put("maxPendingUnpaidOrders", OrderPolicy.MAX_PENDING_UNPAID_ORDERS);
+policy.put("paymentWindowMinutes", OrderExpiryScheduler.PAYMENT_WINDOW_MINUTES);
+policy.put("customerCancellableStatuses", OrderStatusMachine.CUSTOMER_CANCELLABLE);
+policy.put("cancelReasons", OrderPolicy.CANCEL_REASONS);
+return ApiResponse.success(policy);
+⋮----
+/** Admin/staff xác nhận đã nhận hàng hoàn về kho: RETURNING -> RETURNED, hoàn kho + hoàn tiền nếu đã trả. */
+⋮----
+public ApiResponse<OrderResponse> confirmReturnReceived(
+⋮----
+String note = body != null ? body.get("note") : null;
+return ApiResponse.success(orderService.confirmReturnReceived(id, note));
+⋮----
+public ApiResponse<OrderResponse> shipOrder(@PathVariable Long id) {
+return ApiResponse.success(orderService.shipOrder(id));
+⋮----
+public ApiResponse<OrderResponse> updateDeliveryStatus(
+⋮----
+return ApiResponse.success(orderService.updateDeliveryStatusByAdmin(id, status, reason));
+
+================
+File: controller/PublicShippingWebhookController.java
+================
+public class PublicShippingWebhookController {
+⋮----
+/**
+     * POST /api/v1/public/orders/shipping-webhook
+     * Header: X-Shipping-Signature = HMAC-SHA256(secret, trackingCode|status)
+     */
+⋮----
+public ApiResponse<Void> shippingWebhook(
+⋮----
+if (webhookSecret == null || webhookSecret.isBlank()) {
+throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+⋮----
+if (!ShippingWebhookSigner.verify(webhookSecret, payload.getTrackingCode(), payload.getStatus(), signature)) {
+throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chữ ký webhook không hợp lệ.");
+⋮----
+orderService.handleShippingWebhook(payload.getTrackingCode(), payload.getStatus());
+return ApiResponse.success(null);
+
+================
+File: dto/ApiResponse.java
+================
+/**
+ * Unified Response Wrapper theo chuẩn CLAUDE_SYSTEM_CONVENTIONS
+ */
+⋮----
+public class ApiResponse<T> {
+⋮----
+public static <T> ApiResponse<T> success(T data) {
+return ApiResponse.<T>builder()
+.code("SUCCESS")
+.message("Success")
+.data(data)
+.build();
+⋮----
+public static <T> ApiResponse<T> success(String message, T data) {
+⋮----
+.message(message)
+⋮----
+public static <T> ApiResponse<T> error(String code, String message) {
+⋮----
+.code(code)
+⋮----
+.data(null)
+
+================
+File: dto/request/CancelOrderRequest.java
+================
+/** Lý do hủy đơn: reasonCode thuộc OrderPolicy.CANCEL_REASONS; OTHER bắt buộc kèm reason. */
+⋮----
+public class CancelOrderRequest {
+
+================
+File: dto/request/CartItemRequest.java
+================
+public class CartItemRequest {
+
+================
+File: dto/request/CheckoutPreviewRequest.java
+================
+public class CheckoutPreviewRequest {
+
+================
+File: dto/request/CheckoutRequest.java
+================
+public class CheckoutRequest {
+⋮----
+/** Tên người nhận hàng (lấy từ sổ địa chỉ hoặc nhập mới). Nên gửi; thiếu thì đơn không có tên người nhận. */
+⋮----
+/** Phí ship ước tính — dùng cho voucher FREESHIP (tùy chọn). */
+⋮----
+/** Số điểm thưởng khách muốn đổi (1 điểm = 1.000 VND). */
+
+================
+File: dto/request/ShippingWebhookRequest.java
+================
+public class ShippingWebhookRequest {
+
+================
+File: dto/response/CartItemResponse.java
+================
+public class CartItemResponse {
+⋮----
+/** false = sản phẩm đã ngừng kinh doanh (không đặt hàng được, cần xóa khỏi giỏ). */
+
+================
+File: dto/response/CartResponse.java
+================
+public class CartResponse {
+
+================
+File: dto/response/CheckoutPreviewResponse.java
+================
+public class CheckoutPreviewResponse {
+⋮----
+/** Ngưỡng miễn phí ship (giá trị hàng sau giảm giá sản phẩm). */
+⋮----
+/** COD được phép khi finalAmount <= codMaxAmount. */
+⋮----
+/** Số lượng tối đa mỗi sản phẩm/biến thể trong một đơn. */
+
+================
+File: dto/response/OrderItemResponse.java
+================
+public class OrderItemResponse {
+
+================
+File: dto/response/OrderResponse.java
+================
+public class OrderResponse {
+⋮----
+/** Tên / SĐT người nhận của đơn (đơn cũ: recipientPhone = phoneNumber, recipientName null). */
+⋮----
+/** Lý do hủy (khi CANCELLED / RETURNING / RETURNED do hủy). */
+
+================
+File: dto/response/OrderSummaryDto.java
+================
+public class OrderSummaryDto {
+⋮----
+/** Hạn thanh toán của đơn (hết hạn giữ hàng): payment-service không cho thanh toán sau mốc này. */
+
+================
+File: dto/response/WarrantyItemResponse.java
+================
+public class WarrantyItemResponse {
+⋮----
+private String variantAttr;       // JSON string: {"color":"Đen","storage":"256GB"}
+⋮----
+private LocalDate purchaseDate;   // Ngày mua (từ order.createdAt)
+private Integer warrantyMonths;   // Số tháng bảo hành (từ product-service)
+private LocalDate warrantyExpiry; // Ngày hết bảo hành
+private boolean active;           // Còn trong thời hạn bảo hành
+private long daysRemaining;       // Số ngày còn lại (âm nếu đã hết hạn)
+
+================
+File: entity/CompensationTask.java
+================
+/**
+ * Tracks a compensation action (release voucher / refund loyalty points) that failed when
+ * attempted synchronously after an order cancellation, so it can be retried by a scheduler
+ * instead of being silently dropped.
+ */
+⋮----
+public class CompensationTask {
+⋮----
+private String taskType; // RELEASE_VOUCHER, REFUND_POINTS
+⋮----
+private String status = "PENDING"; // PENDING, COMPLETED, FAILED_PERMANENT
+⋮----
+protected void onCreate() {
+this.createdAt = LocalDateTime.now();
+this.updatedAt = LocalDateTime.now();
+⋮----
+protected void onUpdate() {
+
+================
+File: entity/Order.java
+================
+public class Order {
+⋮----
+private String status = "PENDING"; // PENDING, AWAITING_PAYMENT, CONFIRMED, SHIPPED, DELIVERED, CANCELLED, RETURNING, RETURNED (xem OrderStatusMachine)
+⋮----
+/** Tên người nhận hàng của riêng đơn này (mua tặng / nhờ nhận hộ). Null với đơn cũ. */
+⋮----
+/** SĐT người nhận đã chuẩn hóa (0xxxxxxxxx). Null với đơn cũ (khi đó dùng phoneNumber). */
+⋮----
+/** Mã lý do hủy (CHANGED_MIND, WRONG_ORDER, CHANGE_ADDRESS, BETTER_PRICE, PAYMENT_ISSUE, OTHER, SYSTEM...). */
+⋮----
+/** Lý do hủy (văn bản) - để thống kê nguyên nhân hủy. */
+⋮----
+/** Ai hủy: CUSTOMER, ADMIN, SYSTEM, CARRIER. */
+⋮----
+protected void onCreate() {
+this.createdAt = LocalDateTime.now();
+this.updatedAt = LocalDateTime.now();
+⋮----
+protected void onUpdate() {
+
+================
+File: entity/OrderItem.java
+================
+public class OrderItem {
+⋮----
+private String variantAttr; // JSON string: {"size":"42","color":"Đỏ"}
+
+================
+File: entity/OutboxEvent.java
+================
+public class OutboxEvent {
+⋮----
+protected void onCreate() {
+// UTC: Debezium lấy cột này làm timestamp message Kafka và coi DATETIME là UTC; ghi giờ JVM
+// (Asia/Ho_Chi_Minh trong docker-compose) làm mọi consumer dùng timestamp (vd PURCHASE) lệch +7h.
+this.createdAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
+
+================
+File: entity/UserEvent.java
+================
+/**
+ * Bảng ghi nhận hành vi thô (xem sản phẩm / thao tác giỏ hàng) phục vụ pipeline churn-risk
+ * detection (xem docs/AI/churn-risk-implementation-plan.md Phase 2). Entity này CHỈ để
+ * Hibernate `ddl-auto: update` tự tạo/quản lý schema — order-service không tự ghi vào bảng này,
+ * việc ghi do forecast-service/behavior_consumer.py (Phase 4) thực hiện qua raw SQL sau khi
+ * consume Kafka topic `product-viewed-events`/`cart-updated-events`.
+ *
+ * `itemId`/`categoryId` KHÔNG dùng {@code @JoinColumn}/FK dù trỏ tới dữ liệu của product-service:
+ * mỗi microservice sở hữu DB riêng, ràng buộc FK xuyên service là phản pattern (không thể đảm
+ * bảo toàn vẹn tham chiếu khi 2 DB độc lập) — giữ như BIGINT tham chiếu mềm.
+ */
+⋮----
+public class UserEvent {
+⋮----
+/**
+     * Nơi hành vi xảy ra, hiện dùng cho IMPRESSION: khối gợi ý nào (for_you/recent/trending) hay trang
+     * search/category. Không có cột này thì không tính được CTR theo từng khối gợi ý. Nullable — dữ
+     * liệu cũ và các action khác giữ NULL. Tập giá trị: IMPRESSION_SOURCES trong shared_common/contracts.py.
+     */
+
+================
+File: event/CartUpdatedEvent.java
+================
+public class CartUpdatedEvent {
+⋮----
+private String action; // ADD_ITEM, UPDATE_QTY, REMOVE_ITEM, CLEAR_CART
+
+================
+File: event/consumer/InventoryKafkaConsumer.java
+================
+public class InventoryKafkaConsumer {
+⋮----
+public void consumeInventoryEvent(String message, Acknowledgment ack) {
+log.info("Received inventory event payload: {}", message);
+⋮----
+rootNode = objectMapper.readTree(message);
+⋮----
+log.error("Failed to parse JSON payload: {}. Message: {}", e.getMessage(), message);
+// This will send the message directly to DLQ as JsonProcessingException is not retryable
+throw new RuntimeException("Malformed JSON payload in inventory-events", e);
+⋮----
+JsonNode orderIdNode = rootNode.get("orderId");
+JsonNode statusNode = rootNode.get("status");
+⋮----
+log.error("Invalid inventory event payload: orderId or status is missing. Message: {}", message);
+// This will send the message directly to DLQ as IllegalArgumentException is not retryable
+throw new IllegalArgumentException("Invalid inventory event payload: orderId or status is missing");
+⋮----
+Long orderId = orderIdNode.asLong();
+String status = statusNode.asText();
+⋮----
+log.info("Processing inventory status for Order ID {}: {}", orderId, status);
+⋮----
+if ("CONFIRMED".equalsIgnoreCase(status)) {
+orderService.updateOrderStatus(orderId, "AWAITING_PAYMENT");
+} else if ("FAILED".equalsIgnoreCase(status)) {
+orderService.updateOrderStatus(orderId, "CANCELLED");
+String reason = rootNode.has("failReason") ? rootNode.get("failReason").asText() : "Unknown reason";
+log.warn("Order ID {} was cancelled because inventory deduction failed: {}", orderId, reason);
+⋮----
+// Manual acknowledgment upon successful processing
+ack.acknowledge();
+
+================
+File: event/consumer/PaymentKafkaConsumer.java
+================
+public class PaymentKafkaConsumer {
+⋮----
+public void consumePaymentEvent(String message, Acknowledgment ack) {
+log.info("Received payment event payload: {}", message);
+⋮----
+rootNode = objectMapper.readTree(message);
+if (rootNode.isTextual()) {
+rootNode = objectMapper.readTree(rootNode.asText());
+⋮----
+log.error("Failed to parse JSON payload for payment event: {}. Message: {}", e.getMessage(), message);
+throw new RuntimeException("Malformed JSON payload in payment-events", e);
+⋮----
+JsonNode eventTypeNode = rootNode.get("eventType");
+JsonNode orderIdNode = rootNode.get("orderId");
+⋮----
+log.error("Invalid payment event payload: eventType or orderId is missing. Message: {}", message);
+throw new IllegalArgumentException("Invalid payment event payload: eventType or orderId is missing");
+⋮----
+String eventType = eventTypeNode.asText();
+Long orderId = orderIdNode.asLong();
+String userId = rootNode.has("userId") ? rootNode.get("userId").asText() : "anonymous";
+String email = rootNode.has("email") ? rootNode.get("email").asText() : "";
+⋮----
+log.info("Processing payment event '{}' for Order ID: {}", eventType, orderId);
+⋮----
+String failureType = rootNode.hasNonNull("failureType") ? rootNode.get("failureType").asText() : null;
+if ("PaymentFailedEvent".equalsIgnoreCase(eventType)
+&& ("GATEWAY_DECLINED".equalsIgnoreCase(failureType) || "ATTEMPT_EXPIRED".equalsIgnoreCase(failureType))) {
+// Một lượt thanh toán VNPay thất bại / khách hủy ở cổng / lượt hết hạn: KHÔNG hủy đơn. Đơn vẫn chờ
+// thanh toán (giữ hàng) để khách thanh toán lại hoặc đổi sang COD; OrderExpiryScheduler hủy đơn khi
+// hết hạn giữ hàng mà vẫn chưa thanh toán.
+log.info("Payment attempt for Order ID {} failed ({}). Order kept awaiting payment for retry.",
+⋮----
+} else if ("PaymentFailedEvent".equalsIgnoreCase(eventType)) {
+// Sự kiện kiểu cũ (không có failureType) chỉ được hủy đơn CHƯA thanh toán; đơn đã xác nhận (đã trả
+// tiền hoặc COD) không được hủy bởi một sự kiện thất bại đến muộn / bị phát lại.
+String currentStatus = orderRepository.findById(orderId).map(o -> o.getStatus()).orElse(null);
+if (currentStatus == null || !OrderStatusMachine.UNPAID.contains(currentStatus)) {
+log.warn("Ignoring legacy PaymentFailedEvent for Order ID {} in status {}", orderId, currentStatus);
+ack.acknowledge();
+⋮----
+orderService.cancelOrder(orderId, userId, email);
+log.info("Order ID {} successfully cancelled due to payment failure or expiration", orderId);
+⋮----
+log.warn("Order ID {} could not be cancelled (possibly already cancelled/shipped): {}", orderId, e.getMessage());
+⋮----
+log.error("Error cancelling order ID {} for PaymentFailedEvent", orderId, e);
+throw new RuntimeException("Error processing PaymentFailedEvent", e);
+⋮----
+} else if ("PaymentSuccessEvent".equalsIgnoreCase(eventType) || "PaymentCODConfirmedEvent".equalsIgnoreCase(eventType)) {
+⋮----
+orderService.updateOrderStatus(orderId, "CONFIRMED");
+log.info("Payment event '{}' for Order ID {} processed (CONFIRMED if the state machine allows it).", eventType, orderId);
+⋮----
+log.error("Error updating order ID {} status to CONFIRMED for payment event", orderId, e);
+throw new RuntimeException("Error processing payment event", e);
+⋮----
+// Manual acknowledgment upon successful processing
+
+================
+File: event/OrderCancelledEvent.java
+================
+public class OrderCancelledEvent {
+⋮----
+/** Lý do hủy (để thông báo / thống kê). */
+⋮----
+/** Trạng thái cuối của đơn: CANCELLED (hủy trước giao) hoặc RETURNED (hàng hoàn đã về kho). */
+⋮----
+public static class OrderItemInfo {
+
+================
+File: event/OrderConfirmedEvent.java
+================
+public class OrderConfirmedEvent {
+⋮----
+// Chi tiết đơn cho email xác nhận (notification-service). Thêm mới, không bắt buộc.
+⋮----
+public static class Item {
+⋮----
+/** Thuộc tính biến thể (JSON, vd. {"color":"Đen","storage":"256GB"}) - có thể null. */
+
+================
+File: event/OrderCreatedEvent.java
+================
+/**
+ * Event gửi đến Inventory Service để trừ kho
+ * Tuân thủ chuẩn Event Schema trong CLAUDE_SYSTEM_CONVENTIONS
+ */
+⋮----
+public class OrderCreatedEvent {
+⋮----
+public static class OrderItem {
+
+================
+File: event/producer/CartEventProducer.java
+================
+/**
+ * Wire DTO {@link CartUpdatedEvent} (đã tồn tại từ trước, chưa từng được publish) lên Kafka cho
+ * pipeline churn-risk detection (xem docs/AI/churn-risk-implementation-plan.md Phase 2).
+ * Consumer là forecast-service/app/kafka/behavior_consumer.py (Phase 4).
+ */
+⋮----
+public class CartEventProducer {
+⋮----
+// Giá trị mặc định của header X-User-Id khi khách chưa đăng nhập (CartController) — mọi
+// khách vãng lai dùng chung literal này, publish sẽ chỉ gây nhiễu Kafka mà không gắn được
+// với 1 user cụ thể nào, nên chủ động bỏ qua thay vì ghi nhận sai.
+⋮----
+public void publishCartUpdated(String userId, String sessionId, Long productId, Long variantId, Integer quantity, String action) {
+if (userId == null || userId.isBlank() || ANONYMOUS_USER_ID.equals(userId)) {
+log.debug("Skip publishing CartUpdatedEvent: no real user identity (action={}, productId={})",
+⋮----
+CartUpdatedEvent event = CartUpdatedEvent.builder()
+.eventId(UUID.randomUUID().toString())
+.eventType("CartUpdatedEvent")
+// UTC tường minh — cùng lý do với ProductViewEventProducer (khớp FE + NOW() của DB)
+.timestamp(LocalDateTime.now(ZoneOffset.UTC).toString())
+.userId(userId)
+.sessionId(sessionId)
+.productId(productId)
+.variantId(variantId)
+.quantity(quantity)
+.action(action)
+.build();
+⋮----
+String payload = objectMapper.writeValueAsString(event);
+kafkaTemplate.send(TOPIC, userId, payload);
+log.debug("Published CartUpdatedEvent userId={} action={} productId={} to {}",
+⋮----
+// Fire-and-forget: lỗi publish hành vi không được phép làm hỏng thao tác giỏ hàng thật.
+log.error("Failed to publish CartUpdatedEvent userId={} action={}: {}", userId, action, e.getMessage());
+
+================
+File: exception/BusinessRuleException.java
+================
+/**
+ * Vi phạm quy tắc nghiệp vụ (giới hạn số lượng, số đơn chờ thanh toán, SĐT sai định dạng, thiếu lý do hủy...).
+ * Trả HTTP 400 với {@code code} cụ thể để giao diện xử lý.
+ */
+⋮----
+public class BusinessRuleException extends RuntimeException {
+
+================
+File: exception/DuplicateRequestException.java
+================
+public class DuplicateRequestException extends RuntimeException {
+
+================
+File: exception/GlobalExceptionHandler.java
+================
+public class GlobalExceptionHandler {
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
+log.warn("Resource not found: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.NOT_FOUND)
+.body(ApiResponse.error("NOT_FOUND", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleInsufficientStockException(InsufficientStockException ex) {
+log.warn("Insufficient stock: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.BAD_REQUEST)
+.body(ApiResponse.error("OUT_OF_STOCK", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleInvalidCouponException(InvalidCouponException ex) {
+log.warn("Invalid coupon: {}", ex.getMessage());
+⋮----
+.body(ApiResponse.error("INVALID_COUPON", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleInvalidOrderStateException(InvalidOrderStateException ex) {
+log.warn("Invalid order state transition: {}", ex.getMessage());
+⋮----
+.body(ApiResponse.error("INVALID_STATE", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleDuplicateRequestException(DuplicateRequestException ex) {
+log.warn("Duplicate request detected: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.CONFLICT)
+.body(ApiResponse.error("DUPLICATE_REQUEST", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleBusinessRuleException(BusinessRuleException ex) {
+log.warn("Business rule violated [{}]: {}", ex.getCode(), ex.getMessage());
+⋮----
+.body(ApiResponse.error(ex.getCode(), ex.getMessage()));
+⋮----
+// TC_PH3_OWNER_03: xem/hủy đơn của người khác, CUSTOMER gọi API admin -> 403 (trước đây rơi vào handler chung -> 500).
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(AccessDeniedException ex) {
+log.warn("Access denied: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.FORBIDDEN)
+.body(ApiResponse.error("FORBIDDEN", "Bạn không có quyền thực hiện thao tác này với đơn hàng."));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(IllegalArgumentException ex) {
+log.warn("Bad request: {}", ex.getMessage());
+⋮----
+.body(ApiResponse.error("BAD_REQUEST", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationException(
+⋮----
+log.warn("Validation error: {}", ex.getMessage());
+⋮----
+ex.getBindingResult().getAllErrors().forEach((error) -> {
+String fieldName = ((FieldError) error).getField();
+String errorMessage = error.getDefaultMessage();
+errors.put(fieldName, errorMessage);
+⋮----
+.body(ApiResponse.<Map<String, String>>builder()
+.code("VALIDATION_ERROR")
+.message(errors.isEmpty() ? "Validation failed" : String.join("; ", errors.values()))
+.data(errors)
+.build());
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex) {
+log.warn("JSON parse error: {}", ex.getMessage());
+⋮----
+.body(ApiResponse.error("BAD_REQUEST", "Dữ liệu yêu cầu không hợp lệ (lỗi định dạng JSON)."));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleServiceUnavailableException(ServiceUnavailableException ex) {
+log.error("Service unavailable: {}", ex.getMessage());
+⋮----
+.status(HttpStatus.SERVICE_UNAVAILABLE)
+.body(ApiResponse.error("SERVICE_UNAVAILABLE", ex.getMessage()));
+⋮----
+public ResponseEntity<ApiResponse<Void>> handleGeneralException(Exception ex) {
+log.error("Internal server error", ex);
+⋮----
+.status(HttpStatus.INTERNAL_SERVER_ERROR)
+.body(ApiResponse.error("INTERNAL_SERVER_ERROR",
+
+================
+File: exception/InsufficientStockException.java
+================
+public class InsufficientStockException extends RuntimeException {
+⋮----
+super(String.format("Insufficient stock for product %d. Requested: %d, Available: %d",
+⋮----
+public Long getProductId() {
+⋮----
+public Integer getRequested() {
+⋮----
+public Integer getAvailable() {
+
+================
+File: exception/InvalidCouponException.java
+================
+public class InvalidCouponException extends InvalidOrderStateException {
+
+================
+File: exception/InvalidOrderStateException.java
+================
+public class InvalidOrderStateException extends RuntimeException {
+⋮----
+super(String.format("Cannot transition from %s to %s", currentState, targetState));
+
+================
+File: exception/ResourceNotFoundException.java
+================
+public class ResourceNotFoundException extends RuntimeException {
+⋮----
+super(String.format("%s not found with %s: %s", resource, field, value));
+
+================
+File: exception/ServiceUnavailableException.java
+================
+public class ServiceUnavailableException extends RuntimeException {
+
+================
+File: grpc/InventoryGrpcClient.java
+================
+/**
+ * gRPC Client wrapper for inventory-service.
+ * Replaces: InventoryClient (Feign) for the 2 high-traffic endpoints called during checkout.
+ *
+ * Endpoints replaced:
+ *   - GET /api/v1/inventories/{productId}       → getInventory()
+ *   - GET /api/v1/inventories/batch             → getBatchInventory()
+ */
+⋮----
+public class InventoryGrpcClient {
+⋮----
+/**
+     * Lấy tồn kho 1 sản phẩm/variant.
+     *
+     * @param productId  ID sản phẩm
+     * @param variantId  ID variant (null hoặc 0 nếu không có variant)
+     * @return InventoryGrpcResponse với found=false nếu không tìm thấy
+     */
+public InventoryGrpcResponse getInventory(Long productId, Long variantId) {
+log.debug("[gRPC Client] getInventory productId={}, variantId={}", productId, variantId);
+GetInventoryRequest request = GetInventoryRequest.newBuilder()
+.setProductId(productId)
+.setVariantId(variantId != null ? variantId : 0L)
+.build();
+return inventoryStub.getInventory(request);
+⋮----
+/**
+     * Lấy tồn kho hàng loạt theo danh sách productIds.
+     *
+     * @param productIds danh sách product IDs cần lấy tồn kho
+     * @return BatchInventoryGrpcResponse chứa danh sách InventoryGrpcResponse
+     */
+public BatchInventoryGrpcResponse getBatchInventory(List<Long> productIds) {
+log.debug("[gRPC Client] getBatchInventory {} products", productIds.size());
+GetBatchInventoryRequest request = GetBatchInventoryRequest.newBuilder()
+.addAllProductIds(productIds)
+⋮----
+return inventoryStub.getBatchInventory(request);
+
+================
+File: grpc/ProductGrpcClient.java
+================
+/**
+ * gRPC Client wrapper for product-service.
+ * Replaces: ProductClient (Feign) GET /api/internal/products/price-info
+ *
+ * Called during cart retrieval and checkout to get live prices and weights.
+ */
+⋮----
+public class ProductGrpcClient {
+⋮----
+/**
+     * Lấy thông tin giá và cân nặng của nhiều sản phẩm.
+     * Dùng trong CartServiceImpl.getCart() và CartServiceImpl.addItemToCart().
+     *
+     * @param productIds danh sách ID sản phẩm cần lấy thông tin
+     * @return GetPriceInfoResponse chứa danh sách ProductPriceInfoGrpc
+     */
+public GetPriceInfoResponse getPriceInfo(List<Long> productIds) {
+log.debug("[gRPC Client] getPriceInfo {} products", productIds.size());
+GetPriceInfoRequest request = GetPriceInfoRequest.newBuilder()
+.addAllProductIds(productIds)
+.build();
+return productStub.getPriceInfo(request);
+⋮----
+// ─────────────────────────────────────────────────────────────────────
+// Helper: chuyển đổi Protobuf model sang kiểu tương thích với CartServiceImpl
+// Giữ nguyên tên field giống ProductClient.ProductPriceInfo cũ để
+// CartServiceImpl không cần thay đổi logic xử lý
+⋮----
+public static BigDecimal parseBigDecimal(String value) {
+if (value == null || value.isBlank())
+⋮----
+return new BigDecimal(value);
+⋮----
+/**
+     * Helper: lấy price từ ProductPriceInfoGrpc.
+     * Protobuf truyền BigDecimal dưới dạng String để giữ độ chính xác.
+     */
+public static BigDecimal getPrice(ProductPriceInfoGrpc info) {
+return parseBigDecimal(info.getPrice());
+⋮----
+public static BigDecimal getListPrice(ProductPriceInfoGrpc info) {
+if (info.getListPrice() != null && !info.getListPrice().isBlank()) {
+return parseBigDecimal(info.getListPrice());
+⋮----
+return getPrice(info);
+⋮----
+public static BigDecimal getSalePrice(ProductPriceInfoGrpc info) {
+if (info.getSalePrice() == null || info.getSalePrice().isBlank()) {
+⋮----
+BigDecimal parsed = parseBigDecimal(info.getSalePrice());
+return parsed.compareTo(BigDecimal.ZERO) > 0 ? parsed : null;
+⋮----
+public static BigDecimal getWeight(ProductPriceInfoGrpc info) {
+return parseBigDecimal(info.getWeight());
+⋮----
+public static BigDecimal getCostPrice(ProductPriceInfoGrpc info) {
+return parseBigDecimal(info.getCostPrice());
+⋮----
+public static BigDecimal getVariantPrice(ProductVariantInfoGrpc variant) {
+return parseBigDecimal(variant.getPrice());
+⋮----
+public static BigDecimal getVariantWeight(ProductVariantInfoGrpc variant) {
+return parseBigDecimal(variant.getWeight());
+
+================
+File: OrderServiceApplication.java
+================
+public class OrderServiceApplication {
+public static void main(String[] args) {
+SpringApplication.run(OrderServiceApplication.class, args);
+
+================
+File: repository/CompensationTaskRepository.java
+================
+public interface CompensationTaskRepository extends JpaRepository<CompensationTask, Long> {
+⋮----
+List<CompensationTask> findByStatus(String status);
+⋮----
+boolean existsByOrderIdAndTaskTypeAndStatus(Long orderId, String taskType, String status);
+⋮----
+Optional<CompensationTask> findByIdForUpdate(@Param("id") Long id);
+
+================
+File: repository/OrderItemRepository.java
+================
+public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
+⋮----
+List<OrderItem> findByOrderId(Long orderId);
+List<OrderItem> findByOrderIdIn(List<Long> orderIds);
+
+================
+File: repository/OrderRepository.java
+================
+public interface OrderRepository extends JpaRepository<Order, Long> {
+⋮----
+List<Order> findByUserIdOrderByCreatedAtDesc(String userId);
+⋮----
+Optional<Order> findByIdAndUserId(Long id, String userId);
+⋮----
+Optional<Order> findByTrackingCode(String trackingCode);
+⋮----
+List<Order> findByUserIdAndStatus(String userId, String status);
+⋮----
+List<Order> findAllByStatusInAndCreatedAtBefore(List<String> statuses, LocalDateTime dateTime);
+⋮----
+long countByUserIdAndStatusIn(String userId, java.util.Collection<String> statuses);
+⋮----
+Optional<Order> findByIdForUpdate(@Param("id") Long id);
+⋮----
+Optional<Order> findByTrackingCodeForUpdate(@Param("trackingCode") String trackingCode);
+⋮----
+BigDecimal sumFinalAmountByUserIdAndCreatedAtAfter(
+
+================
+File: repository/OutboxEventRepository.java
+================
+public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> {
+⋮----
+void deleteByCreatedAtBefore(LocalDateTime dateTime);
+
+================
+File: scheduler/CompensationRetryScheduler.java
+================
+/**
+ * Retries voucher-release / loyalty-points-refund compensation actions that failed when first
+ * attempted right after an order cancellation (e.g. promotion-service or user-service was
+ * temporarily unavailable). Without this, those failures were previously only logged and the
+ * compensation was permanently dropped.
+ */
+⋮----
+public class CompensationRetryScheduler {
+⋮----
+// Run every 5 minutes, alongside the other order-service maintenance schedulers
+⋮----
+public void retryPendingCompensationTasks() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofMinutes(4));
+if (!Boolean.TRUE.equals(locked)) {
+log.debug("Another instance is running retryPendingCompensationTasks scheduler task. Skipping.");
+⋮----
+List<CompensationTask> pending = compensationTaskRepository.findByStatus("PENDING");
+if (pending.isEmpty()) {
+⋮----
+log.info("Found {} pending compensation tasks to retry", pending.size());
+⋮----
+orderService.retryCompensationTask(task.getId());
+⋮----
+log.error("Unexpected error retrying compensation task ID {}: {}", task.getId(), ex.getMessage(),
+⋮----
+log.error("Failed to run retryPendingCompensationTasks: {}", e.getMessage(), e);
+
+================
+File: scheduler/OrderExpiryScheduler.java
+================
+public class OrderExpiryScheduler {
+⋮----
+/** Thời gian giữ hàng chờ thanh toán của một đơn (phút). Hết hạn mà chưa thanh toán thì đơn bị hủy. */
+⋮----
+// Run every 5 minutes to clean up orphaned/expired orders
+⋮----
+public void cleanupExpiredOrders() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofMinutes(4));
+if (!Boolean.TRUE.equals(locked)) {
+log.debug("Another instance is running cleanupExpiredOrders scheduler task. Skipping.");
+⋮----
+log.info("Starting cleanup of expired pending/awaiting payment orders...");
+⋮----
+// Cutoff is 30 minutes ago (allows ample time for checkout & redirection)
+LocalDateTime threshold = LocalDateTime.now().minusMinutes(PAYMENT_WINDOW_MINUTES);
+List<Order> expiredOrders = orderRepository.findAllByStatusInAndCreatedAtBefore(
+Arrays.asList("PENDING", "AWAITING_PAYMENT"), threshold);
+⋮----
+if (!expiredOrders.isEmpty()) {
+log.info("Found {} expired orders to clean up.", expiredOrders.size());
+⋮----
+orderService.expireOrder(order.getId());
+⋮----
+log.error("Failed to expire Order ID {}: {}", order.getId(), ex.getMessage());
+⋮----
+log.debug("No expired orders found.");
+⋮----
+log.error("Failed to cleanup expired orders: {}", e.getMessage(), e);
+
+================
+File: scheduler/OutboxCleanupScheduler.java
+================
+public class OutboxCleanupScheduler {
+⋮----
+// V-14 FIX: Add distributed lock to prevent multiple instances from running cleanup simultaneously
+⋮----
+public void cleanupOutboxEvents() {
+⋮----
+Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "locked", Duration.ofMinutes(10));
+if (!Boolean.TRUE.equals(locked)) {
+log.debug("Another instance is running cleanupOrderOutboxEvents scheduler task. Skipping.");
+⋮----
+log.info("Starting daily cleanup of outbox events...");
+⋮----
+LocalDateTime threshold = LocalDateTime.now(java.time.ZoneOffset.UTC).minusDays(2);
+outboxEventRepository.deleteByCreatedAtBefore(threshold);
+log.info("Finished cleanup of outbox events older than {}", threshold);
+⋮----
+log.error("Failed to cleanup outbox events: {}", e.getMessage(), e);
+
+================
+File: service/CartService.java
+================
+public interface CartService {
+CartResponse getCart(String cartKey);
+CartResponse addItemToCart(String cartKey, String sessionId, CartItemRequest itemRequest);
+CartResponse updateItemQuantity(String cartKey, String sessionId, Long productId, Long variantId, Integer quantity);
+CartResponse removeItemFromCart(String cartKey, String sessionId, Long productId, Long variantId);
+void clearCart(String cartKey, String sessionId);
+
+================
+File: service/impl/CartServiceImpl.java
+================
+public class CartServiceImpl implements CartService {
+⋮----
+private String getRedisKey(String cartKey) {
+return cartKey.startsWith(CART_PREFIX) ? cartKey : CART_PREFIX + cartKey;
+⋮----
+private String getFieldKey(Long productId, Long variantId) {
+return variantId != null ? productId + ":" + variantId : String.valueOf(productId);
+⋮----
+private CartItemRequest deserializeCartItem(Object val) {
+⋮----
+return objectMapper.readValue((String) val, CartItemRequest.class);
+⋮----
+return objectMapper.convertValue(val, CartItemRequest.class);
+⋮----
+log.error("Failed to deserialize cart item: {}", e.getMessage(), e);
+⋮----
+public CartResponse getCart(String cartKey) {
+String key = getRedisKey(cartKey);
+Map<Object, Object> entries = redisTemplate.opsForHash().entries(key);
+⋮----
+if (!entries.isEmpty()) {
+List<Long> productIds = entries.values().stream()
+.map(this::deserializeCartItem)
+.filter(Objects::nonNull)
+.map(CartItemRequest::getProductId)
+.distinct()
+.collect(Collectors.toList());
+⋮----
+// Fetch live product details from Product Service via gRPC
+⋮----
+if (!productIds.isEmpty()) {
+⋮----
+GetPriceInfoResponse response = productGrpcClient.getPriceInfo(productIds);
+for (ProductPriceInfoGrpc info : response.getProductsList()) {
+productDetails.put(info.getId(), info);
+⋮----
+log.error("[gRPC] Failed to fetch product details from product-service during cart retrieval: {}",
+e.getMessage());
+⋮----
+for (Map.Entry<Object, Object> entry : entries.entrySet()) {
+CartItemRequest reqItem = deserializeCartItem(entry.getValue());
+⋮----
+Long productId = reqItem.getProductId();
+Long variantId = reqItem.getVariantId();
+ProductPriceInfoGrpc prodInfo = productDetails.get(productId);
+⋮----
+BigDecimal unitPrice = ProductGrpcClient.getPrice(prodInfo);
+String productName = prodInfo.getName();
+String imageUrl = prodInfo.getImageUrl();
+BigDecimal weight = ProductGrpcClient.getWeight(prodInfo);
+⋮----
+// If variant is present, override price, attributes and image with variant
+// details
+if (variantId != null && !prodInfo.getVariantsList().isEmpty()) {
+Optional<ProductVariantInfoGrpc> variantOpt = prodInfo.getVariantsList().stream()
+.filter(v -> variantId.equals(v.getId()))
+.findFirst();
+⋮----
+if (variantOpt.isPresent()) {
+ProductVariantInfoGrpc varInfo = variantOpt.get();
+BigDecimal varPrice = ProductGrpcClient.getVariantPrice(varInfo);
+if (varPrice.compareTo(BigDecimal.ZERO) > 0) {
+⋮----
+if (!varInfo.getImageUrl().isBlank()) {
+imageUrl = varInfo.getImageUrl();
+⋮----
+BigDecimal varWeight = ProductGrpcClient.getVariantWeight(varInfo);
+if (varWeight.compareTo(BigDecimal.ZERO) > 0) {
+⋮----
+String varAttrJson = varInfo.getVariantAttrJson();
+if (varAttrJson != null && !varAttrJson.isBlank()) {
+⋮----
+Map<String, String> attrMap = objectMapper.readValue(varAttrJson,
+⋮----
+size = attrMap.getOrDefault("size", attrMap.get("storage"));
+color = attrMap.get("color");
+⋮----
+log.error("Failed to parse variant attributes: {}", e.getMessage());
+⋮----
+BigDecimal itemTotal = unitPrice.multiply(BigDecimal.valueOf(reqItem.getQuantity()));
+totalAmount = totalAmount.add(itemTotal);
+⋮----
+items.add(CartItemResponse.builder()
+.productId(productId)
+.variantId(variantId)
+.productName(productName)
+.size(size)
+.color(color)
+.imageUrl(imageUrl)
+.variantAttr(variantAttr)
+.unitPrice(unitPrice)
+.quantity(reqItem.getQuantity())
+.subtotal(itemTotal)
+.weight(weight)
+.active(!prodInfo.getDiscontinued())
+.build());
+⋮----
+log.warn("Product ID {} in cart not found in product-service details", productId);
+⋮----
+String userId = cartKey.startsWith(CART_PREFIX) ? cartKey.substring(CART_PREFIX.length()) : cartKey;
+⋮----
+return CartResponse.builder()
+.userId(userId)
+.items(items)
+.totalAmount(totalAmount)
+.build();
+⋮----
+private void validateStock(Long productId, Long variantId, int quantityRequested) {
+⋮----
+String stockStr = stringRedisTemplate.opsForValue().get(stockKey);
+⋮----
+log.warn(
+⋮----
+String lockValue = UUID.randomUUID().toString();
+⋮----
+Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(stockLockKey, lockValue,
+Duration.ofSeconds(5));
+if (Boolean.TRUE.equals(success)) {
+⋮----
+Thread.sleep(100);
+⋮----
+Thread.currentThread().interrupt();
+⋮----
+stockStr = stringRedisTemplate.opsForValue().get(stockKey);
+⋮----
+// Gọi inventory-service qua gRPC thay vì Feign
+InventoryGrpcResponse grpcResponse = inventoryGrpcClient.getInventory(productId, resolvedVariantId);
+if (grpcResponse.getFound()) {
+int actualStock = grpcResponse.getQuantity();
+stringRedisTemplate.opsForValue().set(stockKey, String.valueOf(actualStock));
+stockStr = String.valueOf(actualStock);
+⋮----
+log.warn("[gRPC] Inventory not found for product {}, variant {}. Caching stock as 0.",
+⋮----
+stringRedisTemplate.opsForValue().set(stockKey, "0");
+⋮----
+log.error("[gRPC] Failed to fetch stock from inventory-service for product {}, variant {}",
+⋮----
+String currentLockVal = stringRedisTemplate.opsForValue().get(stockLockKey);
+if (lockValue.equals(currentLockVal)) {
+stringRedisTemplate.delete(stockLockKey);
+⋮----
+log.warn("Stock validation lock timeout. Permitting cart add (fail-open) to maintain resilience.");
+⋮----
+int availableStock = Integer.parseInt(stockStr);
+⋮----
+throw new InsufficientStockException(
+⋮----
+log.error("Invalid stock value in Redis for key {}: {}", stockKey, stockStr);
+⋮----
+/** Sản phẩm ngừng kinh doanh không được thêm vào giỏ. Lỗi gRPC thì bỏ qua (checkout sẽ kiểm tra lại). */
+private void rejectInactiveProduct(Long productId) {
+⋮----
+response = productGrpcClient.getPriceInfo(List.of(productId));
+⋮----
+log.warn("[gRPC] Could not verify product {} status when adding to cart: {}", productId, e.getMessage());
+⋮----
+if (productId.equals(info.getId()) && info.getDiscontinued()) {
+throw new BusinessRuleException("PRODUCT_INACTIVE",
+"Sản phẩm " + info.getName() + " đã ngừng kinh doanh.");
+⋮----
+public CartResponse addItemToCart(String cartKey, String sessionId, CartItemRequest itemRequest) {
+⋮----
+String fieldKey = getFieldKey(itemRequest.getProductId(), itemRequest.getVariantId());
+⋮----
+int newQuantity = itemRequest.getQuantity();
+Object existingVal = redisTemplate.opsForHash().get(key, fieldKey);
+⋮----
+CartItemRequest existingItem = deserializeCartItem(existingVal);
+⋮----
+newQuantity += existingItem.getQuantity();
+⋮----
+// Giới hạn số lượng mỗi sản phẩm/biến thể (chống gom hàng), kiểm tra trước tồn kho.
+OrderPolicy.checkQuantity(newQuantity);
+rejectInactiveProduct(itemRequest.getProductId());
+⋮----
+// Validate stock before saving
+validateStock(itemRequest.getProductId(), itemRequest.getVariantId(), newQuantity);
+⋮----
+itemRequest.setQuantity(newQuantity);
+redisTemplate.opsForHash().put(key, fieldKey, itemRequest);
+redisTemplate.expire(key, Duration.ofDays(30));
+⋮----
+log.error("Failed to add item to cart in Redis: {}", e.getMessage(), e);
+throw new RuntimeException("Cart update failed: " + e.getMessage());
+⋮----
+// itemRequest.getQuantity() đã được set lại thành tổng số lượng mới bên trong try block
+// ở trên (newQuantity không còn trong scope ở đây).
+cartEventProducer.publishCartUpdated(cartKey, sessionId, itemRequest.getProductId(), itemRequest.getVariantId(),
+itemRequest.getQuantity(), "ADD_ITEM");
+⋮----
+return getCart(cartKey);
+⋮----
+public CartResponse updateItemQuantity(String cartKey, String sessionId, Long productId, Long variantId, Integer quantity) {
+⋮----
+String fieldKey = getFieldKey(productId, variantId);
+⋮----
+redisTemplate.opsForHash().delete(key, fieldKey);
+cartEventProducer.publishCartUpdated(cartKey, sessionId, productId, variantId, 0, "REMOVE_ITEM");
+⋮----
+OrderPolicy.checkQuantity(quantity);
+// Validate stock before updating
+validateStock(productId, variantId, quantity);
+existingItem.setQuantity(quantity);
+redisTemplate.opsForHash().put(key, fieldKey, existingItem);
+⋮----
+cartEventProducer.publishCartUpdated(cartKey, sessionId, productId, variantId, quantity, "UPDATE_QTY");
+⋮----
+log.error("Failed to update item quantity in Redis: {}", e.getMessage(), e);
+⋮----
+public CartResponse removeItemFromCart(String cartKey, String sessionId, Long productId, Long variantId) {
+⋮----
+public void clearCart(String cartKey, String sessionId) {
+⋮----
+redisTemplate.delete(key);
+cartEventProducer.publishCartUpdated(cartKey, sessionId, null, null, 0, "CLEAR_CART");
+
+================
+File: service/impl/OrderServiceImpl.java
+================
+public class OrderServiceImpl implements OrderService {
+⋮----
+private final RestTemplate restTemplate = new RestTemplate();
+⋮----
+// Khóa cho /api/internal/** của service khác (cùng giá trị Feign interceptor dùng). Thiếu header này
+// thì InternalApiKeyFilter của product-service trả 401 và tra cứu bảo hành luôn rỗng.
+⋮----
+public OrderResponse createOrder(String userId, CheckoutRequest checkoutRequest, String idempotencyKey,
+⋮----
+if (idempotencyKey != null && !idempotencyKey.trim().isEmpty()) {
+⋮----
+Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "PROCESSING",
+Duration.ofMinutes(15));
+if (Boolean.FALSE.equals(success)) {
+String existingValue = stringRedisTemplate.opsForValue().get(lockKey);
+if ("PROCESSING".equals(existingValue)) {
+throw new DuplicateRequestException("Request is already being processed");
+⋮----
+return objectMapper.readValue(existingValue, OrderResponse.class);
+⋮----
+throw new DuplicateRequestException(
+⋮----
+CartResponse cart = cartService.getCart(cartKey);
+⋮----
+if (cart.getItems() == null || cart.getItems().isEmpty()) {
+throw new InvalidOrderStateException("Cart is empty");
+⋮----
+// Quy tắc nghiệp vụ trước khi giữ hàng: SĐT người nhận, giới hạn số lượng/sản phẩm, giới hạn số đơn
+// chưa thanh toán (một tài khoản không được "giữ" hết hàng hot).
+final String normalizedPhone = validateCheckoutRules(userId, checkoutRequest, cart);
+⋮----
+// Early stock check/reservation via Redis DECRBY
+for (CartItemResponse item : cart.getItems()) {
+Long vId = item.getVariantId() != null ? item.getVariantId() : 0L;
+String stockKey = "product:stock:" + item.getProductId() + ":" + vId;
+⋮----
+// Fetch stock value first to ensure the key is initialized
+String stockStr = stringRedisTemplate.opsForValue().get(stockKey);
+⋮----
+log.warn(
+⋮----
+item.getProductId(), vId);
+⋮----
+String stockLockKey = "product:stock:lock:" + item.getProductId() + ":" + vId;
+String lockValue = UUID.randomUUID().toString();
+⋮----
+Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(stockLockKey, lockValue,
+Duration.ofSeconds(5));
+if (Boolean.TRUE.equals(success)) {
+⋮----
+Thread.sleep(100);
+⋮----
+Thread.currentThread().interrupt();
+⋮----
+stockStr = stringRedisTemplate.opsForValue().get(stockKey);
+⋮----
+// Gọi inventory-service qua gRPC thay vì Feign
+⋮----
+.getInventory(item.getProductId(), item.getVariantId());
+if (grpcResponse.getFound()) {
+int actualStock = grpcResponse.getQuantity();
+stringRedisTemplate.opsForValue().set(stockKey, String.valueOf(actualStock));
+stockStr = String.valueOf(actualStock);
+⋮----
+stringRedisTemplate.opsForValue().set(stockKey, "0");
+⋮----
+log.error("[gRPC] Failed to fetch stock from inventory-service for product {}, variant {}",
+item.getProductId(), vId, e);
+throw new ServiceUnavailableException(
+⋮----
+String currentLockVal = stringRedisTemplate.opsForValue().get(stockLockKey);
+if (lockValue.equals(currentLockVal)) {
+stringRedisTemplate.delete(stockLockKey);
+⋮----
+// Use atomic Lua script to decrement stock (prevents race conditions)
+Long remaining = stringRedisTemplate.execute(
+⋮----
+Collections.singletonList(stockKey),
+String.valueOf(item.getQuantity()));
+⋮----
+"Redis script execution failed for product " + item.getProductId());
+⋮----
+// Cache miss during decrement - key was evicted between check and decrement
+⋮----
+// Insufficient stock
+throw new InsufficientStockException(
+"Sản phẩm " + item.getProductName() + " đã hết hàng trên hệ thống (Redis check)");
+⋮----
+// Success: remaining >= 0
+successfullyDecrementedItems.add(item);
+⋮----
+BigDecimal totalAmount = cart.getTotalAmount();
+⋮----
+String couponCode = normalizeCouponCode(checkoutRequest.getCouponCode());
+⋮----
+Integer pointsToRedeem = checkoutRequest.getPointsToRedeem();
+⋮----
+// Calculate total order weight using the weights loaded in the cart response
+⋮----
+BigDecimal unitWeight = item.getWeight() != null ? item.getWeight() : BigDecimal.ZERO;
+totalWeight = totalWeight.add(unitWeight.multiply(BigDecimal.valueOf(item.getQuantity())));
+⋮----
+// Save order
+Order order = Order.builder()
+.userId(userId)
+.email(email)
+.status("PENDING")
+.totalAmount(totalAmount)
+.discountAmount(discountAmount)
+.finalAmount(finalAmount)
+.totalWeight(totalWeight)
+.couponCode(couponCode)
+.appliedCampaignId(appliedCampaignId)
+.shippingAddress(checkoutRequest.getShippingAddress())
+.phoneNumber(normalizedPhone)
+.recipientPhone(normalizedPhone)
+.recipientName(trimToNull(checkoutRequest.getRecipientName()))
+.note(checkoutRequest.getNote())
+.build();
+⋮----
+// Prepare order items
+⋮----
+OrderItem orderItem = OrderItem.builder()
+.productId(item.getProductId())
+.variantId(item.getVariantId())
+.productName(item.getProductName())
+.variantAttr(item.getVariantAttr())
+.unitPrice(item.getUnitPrice())
+.quantity(item.getQuantity())
+.subtotal(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+⋮----
+orderItems.add(orderItem);
+⋮----
+// Execute DB writes outside/inside transactions to protect pool
+⋮----
+// Transaction 1: Save Order and OrderItems (fast local DB commit)
+savedOrder = transactionTemplate.execute(status -> {
+Order saved = orderRepository.save(finalOrder);
+⋮----
+item.setOrderId(saved.getId());
+⋮----
+orderItemRepository.saveAll(finalOrderItems);
+⋮----
+// Call Feign client OUTSIDE the database transaction
+⋮----
+BigDecimal serverShippingFee = ShippingFeeCalculator.calculate(totalAmount);
+applyCouponToOrder(finalSavedOrder, userId, couponCode, totalAmount, serverShippingFee,
+⋮----
+log.error("Failed to apply voucher for Order ID {}: {}. Cancelling order.",
+finalSavedOrder.getId(), ex.getMessage());
+⋮----
+// Compensation: Update order status to CANCELLED
+transactionTemplate.executeWithoutResult(status -> {
+Order orderToCancel = orderRepository.findById(finalSavedOrder.getId())
+.orElseThrow(
+() -> new RuntimeException("Order not found: " + finalSavedOrder.getId()));
+orderToCancel.setStatus("CANCELLED");
+orderRepository.save(orderToCancel);
+⋮----
+throw new InvalidCouponException("Không thể áp dụng mã voucher: " + ex.getMessage());
+⋮----
+applyPointsToOrder(finalSavedOrder, userId, pointsToRedeem);
+⋮----
+log.error("Failed to redeem points for Order ID {}: {}. Cancelling order.",
+⋮----
+markOrderCancelledAndReleaseVoucher(finalSavedOrder.getId());
+throw new InvalidOrderStateException("Không thể sử dụng điểm: " + ex.getMessage());
+⋮----
+// Transaction 2: Save the OutboxEvent since Voucher was applied successfully
+⋮----
+saveOrderCreatedOutboxEvent(finalSavedOrder, finalOrderItems, userId, email);
+⋮----
+// No coupon, save Order and OrderItems first
+⋮----
+applyPricingToOrder(finalSavedOrder, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+orderRepository.save(finalSavedOrder);
+⋮----
+// Clear Cart (không có session HTTP request ở bước checkout này, không cần cho hành vi)
+cartService.clearCart(cartKey, null);
+⋮----
+OrderResponse response = convertToResponse(savedOrder, finalOrderItems);
+⋮----
+// Cache the final response under the Idempotency Lock key
+⋮----
+String responseJson = objectMapper.writeValueAsString(response);
+stringRedisTemplate.opsForValue().set(lockKey, responseJson, Duration.ofMinutes(15));
+⋮----
+log.error("Failed to cache idempotency response", e);
+⋮----
+log.error("Error during checkout process: {}", e.getMessage());
+⋮----
+// HIGH-01 FIX: Compensation for failed post-checkout steps (e.g. outbox save
+// failure, network timeouts, etc.)
+// If Transaction 1 succeeded but checkout failed afterward, we MUST cancel the
+// order in DB, release voucher, and refund points.
+⋮----
+final Long orderIdToCancel = savedOrder.getId();
+⋮----
+orderRepository.findById(orderIdToCancel).ifPresent(o -> {
+boolean alreadyCancelled = "CANCELLED".equalsIgnoreCase(o.getStatus());
+⋮----
+o.setStatus("CANCELLED");
+orderRepository.save(o);
+log.info("Compensated: Order ID {} marked as CANCELLED due to checkout failure.",
+⋮----
+// Rethrow on outbox failure so the transaction rolls back — order stays
+// non-CANCELLED and OrderExpiryScheduler (V-17) retries within 30 min.
+⋮----
+.stream()
+.map(item -> OrderCancelledEvent.OrderItemInfo.builder()
+⋮----
+.build())
+.collect(Collectors.toList());
+⋮----
+OrderCancelledEvent cancelledEvent = OrderCancelledEvent.builder()
+.eventId(UUID.randomUUID().toString())
+.eventType("OrderCancelledEvent")
+.timestamp(LocalDateTime.now().toString())
+.orderId(orderIdToCancel)
+⋮----
+.items(itemInfos)
+⋮----
+saveOutboxEvent(String.valueOf(orderIdToCancel), "OrderCancelledEvent",
+objectMapper.writeValueAsString(cancelledEvent));
+log.info("Compensated: Saved OrderCancelledEvent to outbox for Order ID {}",
+⋮----
+log.error(
+⋮----
+orderIdToCancel, exOutbox.getMessage());
+throw new RuntimeException(
+⋮----
+returnVoucherForOrder(orderIdToCancel);
+refundPointsForOrder(finalSavedOrder);
+⋮----
+log.error("Failed to run compensation logic for Order ID {}", savedOrder.getId(), ex);
+⋮----
+// Rollback all decremented stocks in Redis ONLY if Transaction 1 didn't commit.
+// If Transaction 1 did commit, we published OrderCancelledEvent, which will
+// trigger
+// the inventory-service to release/increment the Redis stock. Doing both would
+// cause double-rollback.
+⋮----
+// Use atomic Lua script for increment (safe against eviction race)
+Long result = stringRedisTemplate.execute(
+⋮----
+log.error("Failed to rollback Redis stock for product: {}, variant: {}", item.getProductId(),
+item.getVariantId(), ex);
+⋮----
+// Release Idempotency Lock
+⋮----
+stringRedisTemplate.delete(lockKey);
+⋮----
+throw e instanceof RuntimeException ? (RuntimeException) e : new RuntimeException(e.getMessage(), e);
+⋮----
+private String validateCheckoutRules(String userId, CheckoutRequest checkoutRequest, CartResponse cart) {
+String phone = OrderPolicy.normalizeVietnamesePhone(checkoutRequest.getPhoneNumber());
+⋮----
+if (item.getQuantity() != null && item.getQuantity() > OrderPolicy.MAX_QUANTITY_PER_ITEM) {
+throw new BusinessRuleException("QUANTITY_LIMIT_EXCEEDED", "Sản phẩm " + item.getProductName()
+⋮----
+if (Boolean.FALSE.equals(item.getActive())) {
+throw new BusinessRuleException("PRODUCT_INACTIVE", "Sản phẩm " + item.getProductName()
+⋮----
+long pendingUnpaid = orderRepository.countByUserIdAndStatusIn(userId, OrderStatusMachine.UNPAID);
+⋮----
+throw new BusinessRuleException("PENDING_ORDER_LIMIT", "Bạn đang có " + pendingUnpaid
+⋮----
+private static String trimToNull(String value) {
+if (value == null || value.trim().isEmpty()) {
+⋮----
+return value.trim();
+⋮----
+public CheckoutPreviewResponse previewCheckout(String userId, CheckoutPreviewRequest request) {
+CartResponse cart = cartService.getCart("cart:" + userId);
+⋮----
+BigDecimal subtotal = cart.getTotalAmount();
+⋮----
+String couponCode = normalizeCouponCode(request != null ? request.getCouponCode() : null);
+⋮----
+BigDecimal serverShippingFee = ShippingFeeCalculator.calculate(subtotal);
+List<Long> cartProductIds = cart.getItems().stream()
+.map(CartItemResponse::getProductId)
+⋮----
+var response = promotionClient.previewVoucher(PromotionClient.VoucherApplyRequest.builder()
+.code(couponCode)
+⋮----
+.orderTotal(subtotal)
+.shippingFee(serverShippingFee)
+.productIds(cartProductIds)
+.build());
+if (response != null && response.getData() != null && response.getData().isApplied()) {
+PromotionClient.VoucherApplyResult result = response.getData();
+productDiscount = OrderPricingHelper.extractProductDiscount(result);
+shippingDiscount = OrderPricingHelper.extractShippingDiscount(result);
+⋮----
+voucherMessage = result.getMessage();
+} else if (response != null && response.getData() != null) {
+voucherMessage = response.getData().getMessage();
+⋮----
+int pointsToRedeem = request != null && request.getPointsToRedeem() != null ? request.getPointsToRedeem() : 0;
+BigDecimal payableAfterProduct = subtotal.subtract(productDiscount).max(BigDecimal.ZERO);
+BigDecimal pointDiscount = OrderPricingHelper.calculatePointDiscount(pointsToRedeem, payableAfterProduct);
+OrderPricingHelper.PricingBreakdown pricing = OrderPricingHelper.calculate(
+⋮----
+return CheckoutPreviewResponse.builder()
+.subtotal(pricing.getSubtotal())
+.productDiscount(pricing.getProductDiscount())
+.shippingDiscount(pricing.getShippingDiscount())
+.pointDiscount(pricing.getPointDiscount())
+.shippingFee(pricing.getShippingFee())
+.vatAmount(pricing.getVatAmount())
+.totalDiscount(pricing.getTotalDiscount())
+.finalAmount(pricing.getFinalAmount())
+⋮----
+.voucherApplied(voucherApplied)
+.voucherMessage(voucherMessage)
+.freeShippingThreshold(ShippingFeeCalculator.FREE_SHIPPING_THRESHOLD)
+.codAvailable(pricing.getFinalAmount().compareTo(OrderPricingHelper.COD_MAX_AMOUNT) <= 0)
+.codMaxAmount(OrderPricingHelper.COD_MAX_AMOUNT)
+.maxQuantityPerItem(OrderPolicy.MAX_QUANTITY_PER_ITEM)
+⋮----
+public OrderResponse getOrder(Long orderId, String userId, String rolesHeader) {
+Order order = orderRepository.findById(orderId)
+.orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+⋮----
+// Verify owner or Admin/Staff role
+if (!order.getUserId().equals(userId) && !isAdminOrStaff(rolesHeader)) {
+⋮----
+List<OrderItem> items = orderItemRepository.findByOrderId(orderId);
+return convertToResponse(order, items);
+⋮----
+public List<OrderResponse> getOrdersByUser(String userId, String rolesHeader) {
+⋮----
+if (isAdminOrStaff(rolesHeader)) {
+orders = orderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+⋮----
+orders = orderRepository.findByUserIdOrderByCreatedAtDesc(userId);
+⋮----
+if (orders.isEmpty()) {
+return Collections.emptyList();
+⋮----
+List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
+List<OrderItem> allItems = orderItemRepository.findByOrderIdIn(orderIds);
+Map<Long, List<OrderItem>> itemsByOrderId = allItems.stream()
+.collect(Collectors.groupingBy(OrderItem::getOrderId));
+⋮----
+return orders.stream()
+.map(o -> {
+List<OrderItem> items = itemsByOrderId.getOrDefault(o.getId(), Collections.emptyList());
+return convertToResponse(o, items);
+⋮----
+public void cancelOrder(Long orderId, String userId, String email) {
+// Hủy do hệ thống (vd. sự kiện thanh toán thất bại cũ không có failureType).
+cancelBeforeShipping(orderId, userId, email, "SYSTEM", "Thanh toán thất bại hoặc hết hạn thanh toán",
+⋮----
+public void cancelOrder(Long orderId, String userId, String email, String rolesHeader) {
+cancelOrderInternal(orderId, userId, email, rolesHeader, null, null);
+⋮----
+public OrderResponse cancelOrder(Long orderId, String userId, String email, String rolesHeader,
+⋮----
+String code = reasonCode == null ? null : reasonCode.trim().toUpperCase(Locale.ROOT);
+String text = reason == null ? null : reason.trim();
+if ((code == null || code.isEmpty()) && (text == null || text.isEmpty())) {
+throw new BusinessRuleException("CANCEL_REASON_REQUIRED", "Vui lòng chọn lý do hủy đơn hàng.");
+⋮----
+if (code == null || code.isEmpty()) {
+⋮----
+if (!OrderPolicy.CANCEL_REASONS.containsKey(code)) {
+throw new BusinessRuleException("INVALID_CANCEL_REASON", "Lý do hủy không hợp lệ: " + reasonCode);
+⋮----
+if ("OTHER".equals(code) && (text == null || text.isEmpty())) {
+throw new BusinessRuleException("CANCEL_REASON_REQUIRED", "Vui lòng nhập lý do hủy đơn hàng.");
+⋮----
+if (text != null && text.length() > 500) {
+throw new BusinessRuleException("INVALID_CANCEL_REASON", "Lý do hủy tối đa 500 ký tự.");
+⋮----
+String finalText = (text == null || text.isEmpty()) ? OrderPolicy.CANCEL_REASONS.get(code) : text;
+cancelOrderInternal(orderId, userId, email, rolesHeader, code, finalText);
+Order updated = orderRepository.findById(orderId)
+⋮----
+return convertToResponse(updated, orderItemRepository.findByOrderId(orderId));
+⋮----
+private void cancelOrderInternal(Long orderId, String userId, String email, String rolesHeader,
+⋮----
+boolean isOwner = order.getUserId().equals(userId);
+boolean isStaff = isAdminOrStaff(rolesHeader);
+⋮----
+// Admin/staff hủy đơn ĐANG GIAO: không hoàn kho ngay, chuyển sang chờ hoàn hàng.
+if (isStaff && OrderStatusMachine.SHIPPED.equalsIgnoreCase(order.getStatus())) {
+⋮----
+Order locked = orderRepository.findByIdForUpdate(orderId)
+⋮----
+startReturn(locked, reasonCode, reason, CANCELLED_BY_ADMIN);
+⋮----
+// Quy tắc hủy kiểm tra ở backend theo TRẠNG THÁI (không theo mốc 2 giờ ở giao diện): chỉ hủy được khi
+// chưa bàn giao vận chuyển (PENDING / AWAITING_PAYMENT / CONFIRMED).
+// BUG FIX: When an admin/staff cancels an order on behalf of a customer, the
+// OrderCancelledEvent (and any downstream notification) must carry the order
+// OWNER's identity, not the acting admin's.
+⋮----
+cancelBeforeShipping(orderId, userId, email, reasonCode, reason, by);
+⋮----
+cancelBeforeShipping(orderId, order.getUserId(), order.getEmail(), reasonCode, reason, by);
+⋮----
+/**
+     * Hủy đơn chưa giao vận: CANCELLED + outbox OrderCancelledEvent (inventory hoàn kho, payment hoàn tiền nếu
+     * đã trả) + trả voucher (kể cả đơn COD đã CONFIRMED - voucher chỉ bị "dùng hẳn" khi đơn được giao vận) +
+     * hoàn điểm.
+     */
+private void cancelBeforeShipping(Long orderId, String userId, String email, String reasonCode, String reason,
+⋮----
+// ── Phase 1: DB writes only (short transaction, releases connection fast) ──
+final Order order = transactionTemplate.execute(status -> {
+// Use pessimistic write lock to prevent concurrent status updates
+Order o = orderRepository.findByIdForUpdate(orderId)
+⋮----
+String current = OrderStatusMachine.normalize(o.getStatus());
+if (!OrderStatusMachine.CUSTOMER_CANCELLABLE.contains(current)) {
+String hint = OrderStatusMachine.SHIPPED.equals(current)
+⋮----
+throw new InvalidOrderStateException("Không thể hủy đơn ở trạng thái "
++ OrderStatusMachine.label(current) + "." + hint
++ " (Cannot cancel order in status: " + o.getStatus() + ")");
+⋮----
+o.setStatus(OrderStatusMachine.CANCELLED);
+applyCancelInfo(o, reasonCode, reason, cancelledBy);
+⋮----
+// Save Cancel Outbox Event inside the same transaction
+⋮----
+saveOrderCancelledEvent(o, userId, email);
+⋮----
+log.error("Failed to construct and save outbox event for OrderCancelledEvent: {}", e.getMessage());
+⋮----
+// ── Phase 2: External Feign calls — AFTER DB transaction committed ──
+// NOTE: Redis stock rollback is handled asynchronously by inventory-service via
+// OrderCancelledEvent.
+⋮----
+returnVoucherForOrder(orderId);
+refundPointsForOrder(order);
+⋮----
+/**
+     * Đơn đang giao bị hủy (admin hoặc hãng vận chuyển báo giao thất bại): chuyển RETURNING - chờ hàng hoàn về.
+     * KHÔNG phát OrderCancelledEvent nên kho chưa được cộng lại; voucher đã dùng không được trả.
+     */
+private void startReturn(Order order, String reasonCode, String reason, String cancelledBy) {
+if (!OrderStatusMachine.canTransition(order.getStatus(), OrderStatusMachine.RETURNING)) {
+throw new InvalidOrderStateException("Không thể chuyển đơn sang chờ hoàn hàng từ trạng thái "
++ order.getStatus());
+⋮----
+order.setStatus(OrderStatusMachine.RETURNING);
+applyCancelInfo(order, reasonCode != null ? reasonCode : "ADMIN_CANCEL",
+⋮----
+orderRepository.save(order);
+⋮----
+payload.put("eventId", UUID.randomUUID().toString());
+payload.put("eventType", "OrderReturningEvent");
+payload.put("timestamp", LocalDateTime.now().toString());
+payload.put("orderId", order.getId());
+payload.put("userId", order.getUserId());
+payload.put("email", order.getEmail());
+payload.put("trackingCode", order.getTrackingCode());
+payload.put("reason", order.getCancelReason());
+saveOutboxEvent(String.valueOf(order.getId()), "OrderReturningEvent", objectMapper.writeValueAsString(payload));
+⋮----
+log.error("Failed to save OrderReturningEvent for order {}", order.getId(), e);
+throw new RuntimeException("Không thể lưu sự kiện hoàn hàng vào Outbox.", e);
+⋮----
+log.info("Order ID {} moved to RETURNING (waiting for returned goods). Inventory NOT restocked yet.",
+order.getId());
+⋮----
+public OrderResponse confirmReturnReceived(Long orderId, String note) {
+Order order = orderRepository.findByIdForUpdate(orderId)
+⋮----
+if (!OrderStatusMachine.RETURNING.equalsIgnoreCase(order.getStatus())) {
+throw new InvalidOrderStateException("Chỉ xác nhận nhận hàng hoàn cho đơn đang ở trạng thái Chờ hoàn hàng"
++ " (hiện tại: " + OrderStatusMachine.label(order.getStatus()) + ").");
+⋮----
+order.setStatus(OrderStatusMachine.RETURNED);
+if (note != null && !note.isBlank()) {
+String base = order.getCancelReason() == null ? "" : order.getCancelReason() + " | ";
+order.setCancelReason(base + "Nhận hàng hoàn: " + note.trim());
+⋮----
+// Hàng đã về kho: phát OrderCancelledEvent (đường hoàn kho/hoàn tiền sẵn có) -> inventory-service cộng lại
+// tồn kho theo các giao dịch DEDUCT của đơn, payment-service hoàn tiền nếu đã thanh toán.
+⋮----
+saveOrderCancelledEvent(order, order.getUserId(), order.getEmail());
+⋮----
+log.error("Failed to save OrderCancelledEvent for returned order {}", orderId, e);
+throw new RuntimeException("Không thể lưu sự kiện hoàn kho vào Outbox.", e);
+⋮----
+runAfterCommit(() -> refundPointsForOrder(finalOrder));
+log.info("Order ID {} RETURNED: restock + refund triggered via OrderCancelledEvent", orderId);
+return convertToResponse(order, orderItemRepository.findByOrderId(orderId));
+⋮----
+private void applyCancelInfo(Order order, String reasonCode, String reason, String cancelledBy) {
+order.setCancelReasonCode(reasonCode);
+order.setCancelReason(reason);
+order.setCancelledBy(cancelledBy);
+order.setCancelledAt(LocalDateTime.now());
+⋮----
+private void saveOrderCancelledEvent(Order order, String userId, String email) throws Exception {
+List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+List<OrderCancelledEvent.OrderItemInfo> itemInfos = items.stream()
+⋮----
+.orderId(order.getId())
+⋮----
+.reason(order.getCancelReason())
+.finalStatus(order.getStatus())
+⋮----
+saveOutboxEvent(String.valueOf(order.getId()), "OrderCancelledEvent",
+⋮----
+/** Chạy sau khi transaction commit (hoặc ngay nếu không có transaction), lỗi chỉ ghi log. */
+private void runAfterCommit(Runnable action) {
+⋮----
+action.run();
+⋮----
+log.error("After-commit action failed: {}", ex.getMessage());
+⋮----
+if (TransactionSynchronizationManager.isSynchronizationActive()) {
+TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+⋮----
+public void afterCommit() {
+CompletableFuture.runAsync(safe);
+⋮----
+private boolean isAdminOrStaff(String rolesHeader) {
+if (rolesHeader == null || rolesHeader.trim().isEmpty()) {
+⋮----
+return Arrays.stream(rolesHeader.split(","))
+.map(String::trim)
+.map(r -> r.toUpperCase(Locale.ROOT))
+.anyMatch(r -> "ROLE_ADMIN".equals(r) || "ADMIN".equals(r)
+|| "ROLE_STAFF".equals(r) || "STAFF".equals(r));
+⋮----
+public void expireOrder(Long orderId) {
+log.info("System expiring order due to payment timeout: orderId={}", orderId);
+⋮----
+String status = order.getStatus();
+if (!OrderStatusMachine.UNPAID.contains(OrderStatusMachine.normalize(status))) {
+log.info("Order {} is already in status {}. Skipping expiration.", orderId, status);
+⋮----
+order.setStatus(OrderStatusMachine.CANCELLED);
+applyCancelInfo(order, "PAYMENT_TIMEOUT", "Quá hạn thanh toán, hệ thống tự hủy đơn", CANCELLED_BY_SYSTEM);
+⋮----
+// Release Voucher & Points asynchronously AFTER transaction commits successfully
+runAfterCommit(() -> releaseVoucherForOrder(orderId));
+runAfterCommit(() -> refundPointsForOrder(order));
+⋮----
+// Publish OrderCancelledEvent
+⋮----
+log.info("Successfully registered OrderCancelledEvent in outbox for expired Order ID {}", orderId);
+⋮----
+log.error("Failed to publish OrderCancelledEvent for expired Order ID {}", orderId, e);
+throw new RuntimeException("Failed to register OrderCancelledEvent", e);
+⋮----
+public void updateOrderStatus(Long orderId, String status) {
+// Use pessimistic write lock to prevent concurrent status updates (e.g.,
+// webhook vs user cancel)
+⋮----
+// Idempotency check: if status is already matching, skip processing
+if (status.equalsIgnoreCase(order.getStatus())) {
+log.info("Order ID {} is already in status {}. Skipping update.", orderId, status);
+⋮----
+// Máy trạng thái: sự kiện đến trễ / không hợp lệ (vd. inventory CONFIRMED tới sau khi đơn đã CONFIRMED
+// do thanh toán) bị bỏ qua thay vì làm lùi trạng thái.
+if (!OrderStatusMachine.canTransition(order.getStatus(), status)) {
+log.warn("Invalid status transition: cannot update Order ID {} from {} to {}", orderId, order.getStatus(),
+⋮----
+String target = OrderStatusMachine.normalize(status);
+order.setStatus(target);
+if (OrderStatusMachine.CANCELLED.equals(target)) {
+applyCancelInfo(order, "SYSTEM", "Không đủ tồn kho để xử lý đơn hàng", CANCELLED_BY_SYSTEM);
+⋮----
+log.info("Order ID {} status updated to {}", orderId, target);
+⋮----
+// Voucher được redeem (USED) khi đơn CONFIRMED như cũ; nếu sau đó hủy trước khi giao vận (kể cả đơn COD)
+// thì returnVoucherForOrder gọi promotion-service /restore để trả voucher (còn hạn) cho khách.
+if (OrderStatusMachine.CONFIRMED.equals(target) && order.getCouponCode() != null) {
+runAfterCommit(() -> redeemVoucherForOrder(orderId));
+⋮----
+runAfterCommit(() -> returnVoucherForOrder(orderId));
+runAfterCommit(() -> orderRepository.findById(orderId).ifPresent(this::refundPointsForOrder));
+// NOTE: Redis stock rollback is handled asynchronously by inventory-service via OrderCancelledEvent.
+⋮----
+log.error("Failed to construct and save outbox event for OrderCancelledEvent in updateOrderStatus: {}",
+e.getMessage());
+throw new RuntimeException("Lỗi lưu outbox event cho trạng thái CANCELLED", e);
+⋮----
+} else if (OrderStatusMachine.CONFIRMED.equals(target)) {
+⋮----
+.builder()
+⋮----
+.eventType("OrderConfirmedEvent")
+⋮----
+.orderId(orderId)
+.userId(order.getUserId())
+// BUG FIX: use the order's real email instead of the fake-address fallback in
+// notification-service.
+.email(order.getEmail())
+.items(orderItemRepository.findByOrderId(orderId).stream()
+.map(i -> OrderConfirmedEvent.Item.builder()
+.productId(i.getProductId())
+.productName(i.getProductName())
+.variantName(i.getVariantAttr())
+.quantity(i.getQuantity())
+.unitPrice(i.getUnitPrice())
+.subtotal(i.getSubtotal())
+⋮----
+.collect(Collectors.toList()))
+.totalAmount(order.getTotalAmount())
+.shippingFee(order.getShippingFee())
+.discountAmount(order.getDiscountAmount())
+.vatAmount(order.getVatAmount())
+.finalAmount(order.getFinalAmount())
+.recipientName(order.getRecipientName())
+.shippingAddress(order.getShippingAddress())
+⋮----
+saveOutboxEvent(String.valueOf(orderId), "OrderConfirmedEvent",
+objectMapper.writeValueAsString(confirmedEvent));
+⋮----
+log.error("Failed to construct and save outbox event for OrderConfirmedEvent in updateOrderStatus: {}",
+⋮----
+throw new RuntimeException("Lỗi lưu outbox event cho trạng thái CONFIRMED", e);
+⋮----
+public OrderResponse shipOrder(Long orderId) {
+// Pessimistic write lock: prevents a concurrent cancelOrder/updateOrderStatus call from racing with
+// this transition (e.g. shipping an order the customer just cancelled).
+⋮----
+if (!OrderStatusMachine.CONFIRMED.equalsIgnoreCase(order.getStatus())) {
+throw new InvalidOrderStateException("Chỉ giao vận được đơn đã xác nhận (đã thanh toán hoặc COD)."
++ " Cannot ship order in current status: " + order.getStatus());
+⋮----
+markShipped(order);
+⋮----
+/** CONFIRMED -> SHIPPED: sinh mã vận đơn giả lập, outbox OrderShippedEvent, voucher được redeem (dùng hẳn). */
+private void markShipped(Order order) {
+Long orderId = order.getId();
+String trackingCode = "MOCK-GHTK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+order.setStatus(OrderStatusMachine.SHIPPED);
+order.setTrackingCode(trackingCode);
+⋮----
+payload.put("eventType", "OrderShippedEvent");
+⋮----
+payload.put("orderId", orderId);
+⋮----
+payload.put("trackingCode", trackingCode);
+⋮----
+saveOutboxEvent(String.valueOf(orderId), "OrderShippedEvent",
+objectMapper.writeValueAsString(payload));
+⋮----
+// BUG FIX: rethrow so the whole transaction rolls back and the caller can retry shipping the order.
+log.error("Failed to construct and save outbox event for OrderShippedEvent", e);
+⋮----
+if (order.getCouponCode() != null) {
+⋮----
+log.info("Order ID {} successfully sent to mock shipping provider. Tracking: {}", orderId, trackingCode);
+⋮----
+public void handleShippingWebhook(String trackingCode, String status) {
+// Pessimistic write lock: prevents this carrier-initiated transition from racing with a concurrent
+// cancelOrder/shipOrder/updateDeliveryStatusByAdmin call on the same order.
+Order order = orderRepository.findByTrackingCodeForUpdate(trackingCode)
+⋮----
+() -> new ResourceNotFoundException("Order not found with tracking code: " + trackingCode));
+⋮----
+String targetStatus = status.toUpperCase();
+if (!"DELIVERED".equals(targetStatus) && !"SHIPPED".equals(targetStatus) && !"CANCELLED".equals(targetStatus)) {
+throw new IllegalArgumentException("Unsupported shipping status update: " + status);
+⋮----
+// Hãng vận chuyển báo hủy/giao thất bại khi hàng đang trên đường -> chờ hoàn hàng, chưa hoàn kho.
+if ("CANCELLED".equals(targetStatus) && OrderStatusMachine.SHIPPED.equalsIgnoreCase(order.getStatus())) {
+startReturn(order, "CARRIER_FAILED", "Đơn vị vận chuyển báo giao hàng thất bại / hủy vận đơn",
+⋮----
+if (targetStatus.equalsIgnoreCase(order.getStatus())) {
+log.info("Order ID {} is already in status {}. Skipping update.", order.getId(), targetStatus);
+⋮----
+if (!OrderStatusMachine.canTransition(order.getStatus(), targetStatus)) {
+log.warn("Invalid shipping webhook status transition: cannot update Order ID {} from {} to {}",
+order.getId(), order.getStatus(), targetStatus);
+⋮----
+if (OrderStatusMachine.SHIPPED.equals(targetStatus)) {
+⋮----
+if (OrderStatusMachine.CANCELLED.equals(targetStatus)) {
+// Đơn chưa giao vận (không thực tế với webhook có mã vận đơn, giữ cho đủ trường hợp).
+⋮----
+applyCancelInfo(order, "CARRIER_FAILED", "Đơn vị vận chuyển hủy vận đơn", CANCELLED_BY_CARRIER);
+⋮----
+final Long orderId = order.getId();
+⋮----
+throw new RuntimeException("Không thể lưu sự kiện hủy đơn vào Outbox.", e);
+⋮----
+order.setStatus(targetStatus);
+⋮----
+saveDeliveredEvent(order);
+log.info("Processed mock shipping webhook for tracking code {}: status updated to {}", trackingCode,
+⋮----
+private void saveDeliveredEvent(Order order) {
+⋮----
+payload.put("eventType", "OrderDeliveredEvent");
+⋮----
+saveOutboxEvent(String.valueOf(order.getId()), "OrderDeliveredEvent",
+⋮----
+// BUG FIX: rethrow to roll back the whole transaction (status change + outbox write) together.
+log.error("Failed to construct and save outbox event for OrderDeliveredEvent", e);
+⋮----
+public OrderResponse updateDeliveryStatusByAdmin(Long orderId, String status) {
+return updateDeliveryStatusByAdmin(orderId, status, null);
+⋮----
+public OrderResponse updateDeliveryStatusByAdmin(Long orderId, String status, String reason) {
+// Pessimistic write lock: prevents this admin-initiated transition from racing with a concurrent
+// cancelOrder/shipOrder/handleShippingWebhook call on the same order.
+⋮----
+.orElseThrow(() -> new ResourceNotFoundException("Order not found with ID: " + orderId));
+⋮----
+throw new IllegalArgumentException("Unsupported shipping status update: " + status
+⋮----
+// Hủy đơn đang giao: chờ hoàn hàng (RETURNING), chưa hoàn kho.
+⋮----
+startReturn(order, "ADMIN_CANCEL", reason, CANCELLED_BY_ADMIN);
+⋮----
+// Máy trạng thái chặt (TC_PH3_DELIV_03): không nhảy PENDING/chưa thanh toán -> DELIVERED, không bỏ qua
+// SHIPPED, không đổi trạng thái cuối.
+⋮----
+throw new InvalidOrderStateException("Không thể chuyển đơn #" + orderId + " từ trạng thái "
++ OrderStatusMachine.label(order.getStatus()) + " sang " + OrderStatusMachine.label(targetStatus)
++ " (Invalid status transition: " + order.getStatus() + " -> " + targetStatus + ")");
+⋮----
+if ("SHIPPED".equals(targetStatus)) {
+⋮----
+} else if ("CANCELLED".equals(targetStatus)) {
+⋮----
+applyCancelInfo(order, "ADMIN_CANCEL", reason != null && !reason.isBlank() ? reason.trim()
+⋮----
+// Release voucher and refund points for admin-initiated cancellations (after commit)
+runAfterCommit(() -> returnVoucherForOrder(finalOrderId));
+⋮----
+log.error("Failed to save OrderCancelledEvent for admin cancel of order {}", orderId, e);
+⋮----
+log.info("Processed admin shipping status update for order ID {}: status updated to {}", order.getId(),
+order.getStatus());
+⋮----
+private void applyCouponToOrder(Order order, String userId, String couponCode,
+⋮----
+List<Long> productIds = orderItems.stream()
+.map(OrderItem::getProductId)
+⋮----
+PromotionClient.VoucherApplyRequest request = PromotionClient.VoucherApplyRequest.builder()
+⋮----
+.orderTotal(totalAmount)
+.shippingFee(shippingFee)
+.productIds(productIds)
+⋮----
+var response = promotionClient.applyVoucher(request);
+if (response == null || response.getData() == null) {
+throw new InvalidCouponException("Không thể áp dụng mã voucher.");
+⋮----
+if (!"SUCCESS".equalsIgnoreCase(response.getCode()) || !response.getData().isApplied()) {
+String message = response.getData().getMessage() != null
+? response.getData().getMessage()
+: (response.getMessage() != null ? response.getMessage() : "Mã voucher không hợp lệ.");
+throw new InvalidCouponException(message);
+⋮----
+BigDecimal productDiscount = OrderPricingHelper.extractProductDiscount(result);
+BigDecimal shippingDiscount = OrderPricingHelper.extractShippingDiscount(result);
+⋮----
+order.setCouponCode(result.getVoucherCode());
+if (result.getCampaignId() != null) {
+order.setAppliedCampaignId(String.valueOf(result.getCampaignId()));
+⋮----
+applyPricingToOrder(order, productDiscount, shippingDiscount, BigDecimal.ZERO);
+⋮----
+log.info("Applied voucher {} to order {} totalDiscount={}", couponCode, order.getId(),
+order.getDiscountAmount());
+⋮----
+private void applyPricingToOrder(Order order, BigDecimal productDiscount, BigDecimal shippingDiscount,
+⋮----
+order.getTotalAmount(), productDiscount, shippingDiscount, pointDiscount);
+order.setDiscountAmount(pricing.getTotalDiscount());
+order.setShippingFee(pricing.getShippingFee());
+order.setShippingDiscountAmount(pricing.getShippingDiscount());
+order.setVatAmount(pricing.getVatAmount());
+order.setPointDiscountAmount(pointDiscount);
+order.setFinalAmount(pricing.getFinalAmount());
+⋮----
+private BigDecimal resolveProductDiscount(Order order) {
+BigDecimal totalDisc = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
+BigDecimal shipDisc = order.getShippingDiscountAmount() != null ? order.getShippingDiscountAmount()
+⋮----
+BigDecimal pointDisc = order.getPointDiscountAmount() != null ? order.getPointDiscountAmount()
+⋮----
+return totalDisc.subtract(shipDisc).subtract(pointDisc).max(BigDecimal.ZERO);
+⋮----
+private void applyPointsToOrder(Order order, String keycloakUserId, int pointsToRedeem) {
+var profileResponse = userClient.getProfileByKeycloakId(keycloakUserId);
+if (profileResponse == null || profileResponse.getData() == null
+|| !"SUCCESS".equalsIgnoreCase(profileResponse.getCode())) {
+throw new InvalidOrderStateException("Không thể xác thực tài khoản để đổi điểm.");
+⋮----
+Long userDbId = profileResponse.getData().getId();
+BigDecimal productDiscount = resolveProductDiscount(order);
+BigDecimal shippingDiscount = order.getShippingDiscountAmount() != null
+? order.getShippingDiscountAmount()
+⋮----
+BigDecimal payableAmount = order.getTotalAmount().subtract(productDiscount).subtract(shippingDiscount)
+.max(BigDecimal.ZERO);
+⋮----
+var redeemRequest = UserClient.PointRedeemRequest.builder()
+.pointsToRedeem(pointsToRedeem)
+⋮----
+.orderAmount(payableAmount)
+⋮----
+var response = userClient.redeemPoints(userDbId, redeemRequest);
+if (response == null || response.getData() == null
+|| !"SUCCESS".equalsIgnoreCase(response.getCode())) {
+String message = response != null && response.getMessage() != null
+? response.getMessage()
+⋮----
+throw new InvalidOrderStateException(message);
+⋮----
+UserClient.PointRedeemResult result = response.getData();
+BigDecimal pointDiscount = result.getDiscountAmount() != null
+? result.getDiscountAmount()
+⋮----
+order.setPointsRedeemed(result.getPointsRedeemed());
+applyPricingToOrder(order, productDiscount, shippingDiscount, pointDiscount);
+⋮----
+log.info("Applied {} loyalty points to order {} discount={}", result.getPointsRedeemed(), order.getId(),
+⋮----
+private void refundPointsForOrder(Order order) {
+// ALWAYS attempt refund using orderId (idempotent) - do not rely on
+// order.getPointsRedeemed()
+// This prevents point leakage when applyPointsToOrder() succeeded but timed out
+// on response
+⋮----
+var profileResponse = userClient.getProfileByKeycloakId(order.getUserId());
+if (profileResponse == null || profileResponse.getData() == null) {
+log.warn("Failed to retrieve user profile for userId {} to refund points", order.getUserId());
+scheduleCompensationRetry(order.getId(), COMPENSATION_TASK_REFUND_POINTS,
+"User profile not found for userId " + order.getUserId());
+⋮----
+// User-service refundPoints API MUST be idempotent by orderId
+userClient.refundPoints(
+profileResponse.getData().getId(),
+UserClient.PointRefundRequest.builder().orderId(order.getId()).build());
+log.info("Refunded loyalty points for cancelled order {}", order.getId());
+⋮----
+// BUG FIX: previously this only logged the failure, so a transient user-service
+// outage permanently leaked the customer's loyalty points with no retry.
+// Persist a
+// CompensationTask so CompensationRetryScheduler can retry it until it
+// succeeds.
+log.error("Failed to refund points for order {}: {}. Scheduling for retry.", order.getId(),
+ex.getMessage());
+scheduleCompensationRetry(order.getId(), COMPENSATION_TASK_REFUND_POINTS, ex.getMessage());
+⋮----
+private void markOrderCancelledAndReleaseVoucher(Long orderId) {
+orderRepository.findById(orderId).ifPresent(order -> {
+order.setStatus("CANCELLED");
+⋮----
+releaseVoucherForOrder(orderId);
+⋮----
+/**
+     * Trả voucher khi hủy đơn TRƯỚC khi giao vận: release (RESERVED -> UNUSED) rồi restore (USED -> UNUSED, còn
+     * hạn) ở promotion-service. Cả hai idempotent; lỗi không chặn việc hủy mà được ghi CompensationTask để thử lại.
+     */
+private void returnVoucherForOrder(Long orderId) {
+⋮----
+restoreVoucherForOrder(orderId);
+⋮----
+private void restoreVoucherForOrder(Long orderId) {
+⋮----
+var response = promotionClient.restoreVoucher(
+PromotionClient.VoucherOrderActionRequest.builder().orderId(orderId).build());
+if (response != null && !"SUCCESS".equalsIgnoreCase(response.getCode())) {
+throw new IllegalStateException(response.getMessage());
+⋮----
+log.info("Voucher restore for cancelled order {}: {}", orderId,
+response != null ? response.getData() : null);
+⋮----
+log.warn("Failed to restore voucher for order {}: {}. Scheduling for retry.", orderId, ex.getMessage());
+scheduleCompensationRetry(orderId, COMPENSATION_TASK_RESTORE_VOUCHER, ex.getMessage());
+⋮----
+private void releaseVoucherForOrder(Long orderId) {
+⋮----
+promotionClient.releaseVoucher(
+⋮----
+// BUG FIX: previously this only logged the failure, so a transient
+// promotion-service
+// outage permanently left the voucher marked as "used" with no
+// retry/compensation.
+// Persist a CompensationTask so CompensationRetryScheduler can retry it.
+log.warn("Failed to release voucher for order {}: {}. Scheduling for retry.", orderId, ex.getMessage());
+scheduleCompensationRetry(orderId, COMPENSATION_TASK_RELEASE_VOUCHER, ex.getMessage());
+⋮----
+private void scheduleCompensationRetry(Long orderId, String taskType, String errorMessage) {
+⋮----
+.existsByOrderIdAndTaskTypeAndStatus(orderId, taskType, COMPENSATION_STATUS_PENDING);
+⋮----
+CompensationTask task = CompensationTask.builder()
+⋮----
+.taskType(taskType)
+.status(COMPENSATION_STATUS_PENDING)
+.attempts(0)
+.lastError(errorMessage)
+⋮----
+compensationTaskRepository.save(task);
+⋮----
+log.error("Failed to persist compensation task for order {} type {}: {}", orderId, taskType,
+ex.getMessage(), ex);
+⋮----
+public void retryCompensationTask(Long taskId) {
+CompensationTask task = compensationTaskRepository.findById(taskId).orElse(null);
+if (task == null || !COMPENSATION_STATUS_PENDING.equalsIgnoreCase(task.getStatus())) {
+⋮----
+if (COMPENSATION_TASK_RELEASE_VOUCHER.equals(task.getTaskType())) {
+⋮----
+PromotionClient.VoucherOrderActionRequest.builder().orderId(task.getOrderId()).build());
+} else if (COMPENSATION_TASK_RESTORE_VOUCHER.equals(task.getTaskType())) {
+⋮----
+} else if (COMPENSATION_TASK_REFUND_POINTS.equals(task.getTaskType())) {
+Order order = orderRepository.findById(task.getOrderId())
+.orElseThrow(() -> new ResourceNotFoundException(
+"Order not found for compensation task: " + task.getOrderId()));
+⋮----
+throw new RuntimeException("User profile not found for userId " + order.getUserId());
+⋮----
+log.warn("Unknown compensation task type {} for task ID {}. Marking as failed.",
+task.getTaskType(), task.getId());
+markCompensationTaskOutcome(task.getId(), COMPENSATION_STATUS_FAILED_PERMANENT,
+"Unknown task type: " + task.getTaskType());
+⋮----
+markCompensationTaskOutcome(task.getId(), COMPENSATION_STATUS_COMPLETED, null);
+log.info("Compensation task ID {} ({} for order {}) completed successfully on retry.", task.getId(),
+task.getTaskType(), task.getOrderId());
+⋮----
+int attempts = task.getAttempts() + 1;
+⋮----
+task.getId(), task.getTaskType(), task.getOrderId(), attempts, ex.getMessage());
+markCompensationTaskAttempt(task.getId(), attempts, COMPENSATION_STATUS_FAILED_PERMANENT,
+⋮----
+log.warn("Compensation task ID {} ({} for order {}) retry {} failed: {}", task.getId(),
+task.getTaskType(), task.getOrderId(), attempts, ex.getMessage());
+markCompensationTaskAttempt(task.getId(), attempts, COMPENSATION_STATUS_PENDING, ex.getMessage());
+⋮----
+private void markCompensationTaskOutcome(Long taskId, String finalStatus, String error) {
+⋮----
+compensationTaskRepository.findByIdForUpdate(taskId).ifPresent(t -> {
+t.setStatus(finalStatus);
+⋮----
+t.setLastError(error);
+⋮----
+compensationTaskRepository.save(t);
+⋮----
+private void markCompensationTaskAttempt(Long taskId, int attempts, String status, String error) {
+transactionTemplate.executeWithoutResult(txStatus -> {
+⋮----
+t.setAttempts(attempts);
+t.setStatus(status);
+⋮----
+private void redeemVoucherForOrder(Long orderId) {
+⋮----
+promotionClient.redeemVoucher(
+⋮----
+log.warn("Failed to redeem voucher for order {}: {}", orderId, ex.getMessage());
+⋮----
+private String normalizeCouponCode(String code) {
+if (code == null || code.trim().isEmpty()) {
+⋮----
+return code.trim().toUpperCase();
+⋮----
+public java.util.List<WarrantyItemResponse> getMyWarranty(String userId) {
+// 1. Lấy các đơn hàng đã DELIVERED của user đang đăng nhập
+java.util.List<Order> deliveredOrders = orderRepository.findByUserIdAndStatus(userId, "DELIVERED");
+⋮----
+if (deliveredOrders.isEmpty()) {
+return java.util.Collections.emptyList();
+⋮----
+// 2. Thu thập tất cả productId cần tra cứu warrantyPeriod
+⋮----
+java.util.List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
+orderItemsMap.put(order.getId(), items);
+items.forEach(item -> productIds.add(item.getProductId()));
+⋮----
+// 3. Lấy warrantyPeriod từ product-service (REST via DiscoveryClient &
+// RestTemplate)
+⋮----
+var instances = discoveryClient.getInstances("product-service");
+if (instances != null && !instances.isEmpty()) {
+String baseUrl = instances.get(0).getUri().toString();
+String idsParam = productIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+⋮----
+if (internalApiKey != null && !internalApiKey.isBlank()) {
+headers.set("X-Internal-Api-Key", internalApiKey);
+⋮----
+var response = restTemplate.exchange(url, org.springframework.http.HttpMethod.GET,
+new org.springframework.http.HttpEntity<>(headers), java.util.Map.class).getBody();
+if (response != null && "SUCCESS".equals(response.get("code"))) {
+⋮----
+.get("data");
+⋮----
+Long id = ((Number) info.get("id")).longValue();
+Integer period = (Integer) info.get("warrantyPeriod");
+String img = (String) info.get("imageUrl");
+⋮----
+warrantyMap.put(id, period != null ? period : 0);
+imageMap.put(id, img);
+⋮----
+log.warn("Could not fetch warranty info from product-service via RestTemplate: {}", e.getMessage());
+⋮----
+// 4. Build response
+java.time.LocalDate today = java.time.LocalDate.now();
+⋮----
+java.time.LocalDate purchaseDate = order.getCreatedAt().toLocalDate();
+java.util.List<OrderItem> items = orderItemsMap.getOrDefault(order.getId(),
+java.util.Collections.emptyList());
+⋮----
+int months = warrantyMap.getOrDefault(item.getProductId(), 0);
+if (months <= 0) continue; // SP không có bảo hành (vd thời trang, thực phẩm)
+java.time.LocalDate expiry = purchaseDate.plusMonths(months);
+long daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(today, expiry);
+⋮----
+result.add(WarrantyItemResponse.builder()
+⋮----
+.productImage(imageMap.getOrDefault(item.getProductId(), item.getProductImage()))
+.purchaseDate(purchaseDate)
+.warrantyMonths(months)
+.warrantyExpiry(expiry)
+.active(daysRemaining > 0)
+.daysRemaining(daysRemaining)
+⋮----
+private OrderResponse convertToResponse(Order order, List<OrderItem> items) {
+List<OrderItemResponse> itemResponses = items.stream()
+.map(i -> OrderItemResponse.builder()
+.id(i.getId())
+⋮----
+.variantId(i.getVariantId())
+⋮----
+.productImage(i.getProductImage())
+.variantAttr(i.getVariantAttr())
+⋮----
+return OrderResponse.builder()
+.id(order.getId())
+⋮----
+.status(order.getStatus())
+⋮----
+.couponCode(order.getCouponCode())
+.appliedCampaignId(order.getAppliedCampaignId())
+.pointsRedeemed(order.getPointsRedeemed())
+.pointDiscountAmount(order.getPointDiscountAmount())
+⋮----
+.shippingDiscountAmount(order.getShippingDiscountAmount())
+⋮----
+.trackingCode(order.getTrackingCode())
+⋮----
+.phoneNumber(order.getPhoneNumber())
+.note(order.getNote())
+⋮----
+.recipientPhone(order.getRecipientPhone() != null ? order.getRecipientPhone() : order.getPhoneNumber())
+.cancelReasonCode(order.getCancelReasonCode())
+.cancelReason(order.getCancelReason())
+.cancelledBy(order.getCancelledBy())
+.cancelledAt(order.getCancelledAt())
+.items(itemResponses)
+.createdAt(order.getCreatedAt())
+.updatedAt(order.getUpdatedAt())
+⋮----
+private void saveOutboxEvent(String aggregateId, String eventType, String payload) {
+outboxEventRepository.save(OutboxEvent.builder()
+.aggregateId(aggregateId)
+.aggregateType("Order")
+.eventType(eventType)
+.payload(payload)
+⋮----
+private void saveOrderCreatedOutboxEvent(Order order, List<OrderItem> orderItems, String userId, String email) {
+⋮----
+List<OrderCreatedEvent.OrderItem> eventItems = orderItems.stream()
+.map(item -> OrderCreatedEvent.OrderItem.builder()
+⋮----
+OrderCreatedEvent createdEvent = OrderCreatedEvent.builder()
+⋮----
+.eventType("OrderCreatedEvent")
+⋮----
+.items(eventItems)
+⋮----
+saveOutboxEvent(String.valueOf(order.getId()), "OrderCreatedEvent",
+objectMapper.writeValueAsString(createdEvent));
+⋮----
+log.error("Failed to construct and save outbox event for OrderCreatedEvent: {}", e.getMessage());
+throw new RuntimeException("Order creation failed due to outbox error", e);
+
+================
+File: service/OrderService.java
+================
+public interface OrderService {
+OrderResponse createOrder(String userId, CheckoutRequest checkoutRequest, String idempotencyKey, String email);
+CheckoutPreviewResponse previewCheckout(String userId, CheckoutPreviewRequest request);
+OrderResponse getOrder(Long orderId, String userId, String rolesHeader);
+List<OrderResponse> getOrdersByUser(String userId, String rolesHeader);
+void cancelOrder(Long orderId, String userId, String email);
+void cancelOrder(Long orderId, String userId, String email, String rolesHeader);
+/** Hủy đơn kèm lý do (bắt buộc). Khách: chỉ khi chưa giao vận. Admin/staff hủy đơn SHIPPED -> RETURNING. */
+OrderResponse cancelOrder(Long orderId, String userId, String email, String rolesHeader, String reasonCode,
+⋮----
+/** Admin xác nhận đã nhận hàng hoàn: RETURNING -> RETURNED, hoàn kho + hoàn tiền nếu đã thanh toán. */
+OrderResponse confirmReturnReceived(Long orderId, String note);
+void updateOrderStatus(Long orderId, String status);
+OrderResponse shipOrder(Long orderId);
+void handleShippingWebhook(String trackingCode, String status);
+OrderResponse updateDeliveryStatusByAdmin(Long orderId, String status);
+OrderResponse updateDeliveryStatusByAdmin(Long orderId, String status, String reason);
+List<WarrantyItemResponse> getMyWarranty(String userId);
+void expireOrder(Long orderId);
+void retryCompensationTask(Long taskId);
+
+================
+File: support/AuthenticatedUserResolver.java
+================
+public class AuthenticatedUserResolver {
+⋮----
+public String resolveUserId(String headerUserId) {
+String jwtSub = extractJwtSubject();
+if (jwtSub != null && !jwtSub.isBlank()) {
+if (headerUserId != null && !headerUserId.isBlank() && !jwtSub.equals(headerUserId)) {
+throw new AccessDeniedException("Xác thực người dùng không khớp với token.");
+⋮----
+if (headerUserId != null && !headerUserId.isBlank()) {
+⋮----
+throw new AccessDeniedException("Yêu cầu đăng nhập.");
+⋮----
+public String resolveRolesHeader(String headerRoles) {
+String jwtRoles = extractJwtRolesCsv();
+if (jwtRoles != null && !jwtRoles.isBlank()) {
+⋮----
+public boolean isAdminOrStaff(String rolesHeader) {
+if (rolesHeader == null || rolesHeader.isBlank()) {
+⋮----
+return Arrays.stream(rolesHeader.split(","))
+.map(String::trim)
+.map(r -> r.toUpperCase(Locale.ROOT))
+.anyMatch(r -> r.contains("ADMIN") || r.contains("STAFF"));
+⋮----
+private String extractJwtSubject() {
+Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
+return jwt.getSubject();
+⋮----
+private String extractJwtRolesCsv() {
+⋮----
+if (auth == null || !(auth.getPrincipal() instanceof Jwt jwt)) {
+⋮----
+var realmAccess = jwt.getClaimAsMap("realm_access");
+if (realmAccess == null || !realmAccess.containsKey("roles")) {
+⋮----
+var roles = (java.util.List<String>) realmAccess.get("roles");
+if (roles == null || roles.isEmpty()) {
+⋮----
+return roles.stream().collect(Collectors.joining(","));
+
+================
+File: support/OrderPolicy.java
+================
+/** Các quy tắc nghiệp vụ dùng chung cho giỏ hàng / đặt hàng / hủy đơn. */
+public final class OrderPolicy {
+⋮----
+/** Số lượng tối đa của một sản phẩm/biến thể trong giỏ và trong một đơn (chống gom hàng). */
+⋮----
+/** Số đơn chưa thanh toán (PENDING/AWAITING_PAYMENT) tối đa một khách được giữ cùng lúc. */
+⋮----
+/** Mã lý do hủy -> nhãn tiếng Việt. OTHER bắt buộc kèm mô tả. */
+⋮----
+m.put("CHANGED_MIND", "Đổi ý, không muốn mua nữa");
+m.put("WRONG_ORDER", "Đặt nhầm sản phẩm / số lượng");
+m.put("CHANGE_ADDRESS", "Muốn đổi địa chỉ / thông tin nhận hàng");
+m.put("BETTER_PRICE", "Tìm được giá rẻ hơn ở nơi khác");
+m.put("PAYMENT_ISSUE", "Gặp vấn đề khi thanh toán");
+m.put("DELIVERY_TOO_SLOW", "Thời gian giao hàng quá lâu");
+m.put("OTHER", "Lý do khác");
+CANCEL_REASONS = java.util.Collections.unmodifiableMap(m);
+⋮----
+// 10 số bắt đầu bằng 0, hoặc +84 / 84 theo sau 9 số.
+private static final Pattern VN_PHONE = Pattern.compile("^(0[0-9]{9}|[+]?84[0-9]{9})$");
+⋮----
+public static void checkQuantity(int quantity) {
+⋮----
+throw new BusinessRuleException("QUANTITY_LIMIT_EXCEEDED",
+⋮----
+/** Chuẩn hóa SĐT Việt Nam về dạng 0xxxxxxxxx; sai định dạng -> BusinessRuleException. */
+public static String normalizeVietnamesePhone(String raw) {
+String compact = raw == null ? "" : raw.replaceAll("[ .()-]", "").trim();
+if (!VN_PHONE.matcher(compact).matches()) {
+throw new BusinessRuleException("INVALID_PHONE",
+⋮----
+if (compact.startsWith("+84")) {
+return "0" + compact.substring(3);
+⋮----
+if (compact.startsWith("84")) {
+return "0" + compact.substring(2);
+
+================
+File: support/OrderPricingHelper.java
+================
+public final class OrderPricingHelper {
+⋮----
+public static final BigDecimal VAT_RATE = new BigDecimal("0.10");
+public static final BigDecimal POINTS_TO_VND = new BigDecimal("1000");
+/** COD chỉ cho đơn có thành tiền <= 20.000.000đ (payment-service kiểm tra lại khi khởi tạo thanh toán). */
+public static final BigDecimal COD_MAX_AMOUNT = new BigDecimal("20000000");
+⋮----
+public static class PricingBreakdown {
+⋮----
+public static PricingBreakdown calculate(
+⋮----
+BigDecimal safeSubtotal = nonNegative(subtotal);
+BigDecimal productDisc = nonNegative(productDiscount);
+BigDecimal shipDisc = nonNegative(shippingDiscount);
+BigDecimal pointDisc = nonNegative(pointDiscount);
+⋮----
+BigDecimal shippingFee = ShippingFeeCalculator.calculate(safeSubtotal, productDisc);
+// Giảm phí ship (voucher freeship) không được vượt phí ship thực tế, không trừ lấn sang tiền hàng
+// (TC_PH3_PRICE_04).
+shipDisc = shipDisc.min(shippingFee);
+// Giá niêm yết ĐÃ BAO GỒM VAT 10%: không cộng thêm VAT. vatAmount chỉ là phần VAT tách ra từ giá
+// để hiển thị trên hóa đơn = phần chịu thuế x 10/110.
+BigDecimal taxable = safeSubtotal.subtract(productDisc).subtract(pointDisc).max(BigDecimal.ZERO);
+BigDecimal vat = taxable.multiply(VAT_RATE)
+.divide(BigDecimal.ONE.add(VAT_RATE), 0, RoundingMode.HALF_UP);
+BigDecimal finalAmount = taxable.add(shippingFee).subtract(shipDisc).max(BigDecimal.ZERO);
+BigDecimal totalDiscount = productDisc.add(shipDisc).add(pointDisc);
+⋮----
+return PricingBreakdown.builder()
+.subtotal(safeSubtotal)
+.productDiscount(productDisc)
+.shippingDiscount(shipDisc)
+.pointDiscount(pointDisc)
+.shippingFee(shippingFee)
+.vatAmount(vat)
+.totalDiscount(totalDiscount)
+.finalAmount(finalAmount)
+.build();
+⋮----
+public static BigDecimal extractProductDiscount(PromotionClient.VoucherApplyResult result) {
+⋮----
+if (result.getProductDiscountAmount() != null) {
+return nonNegative(result.getProductDiscountAmount());
+⋮----
+return nonNegative(result.getDiscountAmount());
+⋮----
+public static BigDecimal extractShippingDiscount(PromotionClient.VoucherApplyResult result) {
+if (result == null || result.getShippingDiscountAmount() == null) {
+⋮----
+return nonNegative(result.getShippingDiscountAmount());
+⋮----
+public static BigDecimal calculatePointDiscount(int pointsToRedeem, BigDecimal payableAfterProductDiscount) {
+⋮----
+BigDecimal raw = POINTS_TO_VND.multiply(BigDecimal.valueOf(pointsToRedeem));
+return raw.min(nonNegative(payableAfterProductDiscount));
+⋮----
+private static BigDecimal nonNegative(BigDecimal value) {
+if (value == null || value.compareTo(BigDecimal.ZERO) < 0) {
+
+================
+File: support/OrderStatusMachine.java
+================
+/**
+ * Máy trạng thái đơn hàng - mọi chuyển trạng thái phải đi đúng trình tự (TC_PH3_DELIV_03).
+ *
+ * <pre>
+ * PENDING ──► AWAITING_PAYMENT ──► CONFIRMED ──► SHIPPED ──► DELIVERED
+ *    │               │                 │            │
+ *    └───────────────┴─────────────────┴► CANCELLED └► RETURNING ──► RETURNED
+ * </pre>
+ * <ul>
+ *   <li>PENDING: vừa tạo, đang giữ hàng / chờ thanh toán.</li>
+ *   <li>AWAITING_PAYMENT: kho đã trừ, chờ khách thanh toán.</li>
+ *   <li>CONFIRMED: đã thanh toán VNPay hoặc chọn COD.</li>
+ *   <li>SHIPPED: đã bàn giao cho đơn vị vận chuyển.</li>
+ *   <li>DELIVERED: giao thành công (trạng thái cuối).</li>
+ *   <li>CANCELLED: hủy trước khi giao vận - hoàn kho, trả voucher, hoàn điểm, hoàn tiền nếu đã trả (cuối).</li>
+ *   <li>RETURNING: đơn đang giao bị hủy - chờ hàng hoàn về kho, CHƯA cộng lại tồn kho.</li>
+ *   <li>RETURNED: kho đã nhận lại hàng hoàn - cộng lại tồn kho, hoàn tiền nếu đã trả (cuối).</li>
+ * </ul>
+ */
+public final class OrderStatusMachine {
+⋮----
+private static final Map<String, Set<String>> TRANSITIONS = Map.of(
+PENDING, Set.of(AWAITING_PAYMENT, CONFIRMED, CANCELLED),
+AWAITING_PAYMENT, Set.of(CONFIRMED, CANCELLED),
+CONFIRMED, Set.of(SHIPPED, CANCELLED),
+SHIPPED, Set.of(DELIVERED, RETURNING),
+RETURNING, Set.of(RETURNED),
+DELIVERED, Set.of(),
+CANCELLED, Set.of(),
+RETURNED, Set.of());
+⋮----
+/** Trạng thái khách còn được tự hủy (chưa bàn giao vận chuyển). */
+public static final Set<String> CUSTOMER_CANCELLABLE = Set.of(PENDING, AWAITING_PAYMENT, CONFIRMED);
+/** Trạng thái chưa thanh toán (đang giữ hàng). */
+public static final Set<String> UNPAID = Set.of(PENDING, AWAITING_PAYMENT);
+⋮----
+public static String normalize(String status) {
+return status == null ? null : status.trim().toUpperCase(Locale.ROOT);
+⋮----
+public static boolean canTransition(String from, String to) {
+Set<String> next = TRANSITIONS.get(normalize(from));
+return next != null && next.contains(normalize(to));
+⋮----
+public static boolean isFinal(String status) {
+Set<String> next = TRANSITIONS.get(normalize(status));
+return next != null && next.isEmpty();
+⋮----
+public static String label(String status) {
+String s = normalize(status);
+
+================
+File: support/ShippingFeeCalculator.java
+================
+/**
+ * Phí ship do server tính — không tin giá trị client gửi lên.
+ *
+ * <p>Quy tắc (cố định, không gọi API hãng vận chuyển): 30.000đ/đơn; MIỄN PHÍ khi giá trị hàng sau giảm giá
+ * sản phẩm (voucher) từ {@link #FREE_SHIPPING_THRESHOLD} trở lên. Giỏ trống thì phí 0.
+ */
+public final class ShippingFeeCalculator {
+⋮----
+public static final BigDecimal DEFAULT_SHIPPING_FEE = BigDecimal.valueOf(30_000);
+/** Ngưỡng miễn phí vận chuyển: giá trị hàng (sau giảm giá sản phẩm) >= 500.000đ. */
+public static final BigDecimal FREE_SHIPPING_THRESHOLD = BigDecimal.valueOf(500_000);
+⋮----
+/** Phí ship khi chưa có giảm giá sản phẩm (giá trị hàng = tạm tính). */
+public static BigDecimal calculate(BigDecimal orderSubtotal) {
+return calculate(orderSubtotal, BigDecimal.ZERO);
+⋮----
+/**
+     * @param orderSubtotal   tạm tính giỏ hàng (<= 0 nghĩa là giỏ trống -> không tính phí)
+     * @param productDiscount giảm giá sản phẩm từ voucher (không tính giảm phí ship, không tính điểm)
+     */
+public static BigDecimal calculate(BigDecimal orderSubtotal, BigDecimal productDiscount) {
+if (orderSubtotal == null || orderSubtotal.compareTo(BigDecimal.ZERO) <= 0) {
+⋮----
+BigDecimal discount = productDiscount == null || productDiscount.signum() < 0 ? BigDecimal.ZERO : productDiscount;
+BigDecimal goodsValue = orderSubtotal.subtract(discount).max(BigDecimal.ZERO);
+if (goodsValue.compareTo(FREE_SHIPPING_THRESHOLD) >= 0) {
+
+================
+File: support/ShippingWebhookSigner.java
+================
+public final class ShippingWebhookSigner {
+⋮----
+public static String sign(String secret, String trackingCode, String status) {
+if (secret == null || secret.isBlank()) {
+throw new IllegalStateException("Shipping webhook secret is not configured.");
+⋮----
+Mac mac = Mac.getInstance("HmacSHA256");
+mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+return HexFormat.of().formatHex(digest);
+⋮----
+throw new IllegalStateException("Cannot sign shipping webhook payload", ex);
+⋮----
+public static boolean verify(String secret, String trackingCode, String status, String providedSignature) {
+if (providedSignature == null || providedSignature.isBlank()) {
+⋮----
+String expected = sign(secret, trackingCode, status);
+return constantTimeEquals(expected, providedSignature.trim().toLowerCase());
+⋮----
+private static boolean constantTimeEquals(String a, String b) {
+if (a.length() != b.length()) {
+⋮----
+for (int i = 0; i < a.length(); i++) {
+result |= a.charAt(i) ^ b.charAt(i);
+
+
+
+================================================================
+End of Codebase
+================================================================

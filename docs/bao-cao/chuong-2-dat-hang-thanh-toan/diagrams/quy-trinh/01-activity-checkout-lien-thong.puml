@@ -1,0 +1,82 @@
+@startuml
+' Sơ đồ hoạt động (Activity Diagram) — Quy trình Đặt hàng và Thanh toán (Mức nghiệp vụ)
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam linetype ortho
+
+skinparam activityBackgroundColor #7DCFF0
+skinparam activityBorderColor #000000
+skinparam activityBorderThickness 1
+
+skinparam activityDiamondBackgroundColor #7DCFF0
+skinparam activityDiamondBorderColor #000000
+skinparam activityDiamondBorderThickness 1
+
+skinparam swimlaneTitleBackgroundColor #FFFFFF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #000000
+skinparam swimlaneBorderThickness 1.5
+
+title BIỂU ĐỒ HOẠT ĐỘNG (ACTIVITY DIAGRAM) — QUY TRÌNH ĐẶT HÀNG & THANH TOÁN
+
+|Khách hàng|
+start
+:Mở trang thanh toán;
+
+|Hệ thống|
+:Hiển thị form thanh toán,\nthông tin giỏ hàng & địa chỉ;
+
+|Khách hàng|
+:Nhập thông tin giao hàng;
+:Áp dụng voucher / điểm thưởng (nếu có);
+:Chọn phương thức thanh toán\n(COD hoặc VNPay);
+:Nhấn nút "Đặt hàng";
+
+|Hệ thống|
+:Kiểm tra thông tin & tồn kho;
+if (Hợp lệ?) then (Không)
+  :Thông báo lỗi\n(Hết hàng hoặc sai thông tin);
+  |Khách hàng|
+  :Nhận thông báo lỗi;
+  stop
+else (Có)
+  :Tạo đơn hàng mới;
+  if (Phương thức thanh toán?) then (COD)
+    :Xác nhận đơn hàng COD;
+    :Gửi thông báo đặt hàng thành công;
+    |Khách hàng|
+    :Nhận thông báo đặt hàng thành công;
+    stop
+  else (VNPay)
+    :Chuyển hướng sang cổng VNPay;
+    |Cổng thanh toán VNPay|
+    :Hiển thị giao diện cổng thanh toán;
+    |Khách hàng|
+    :Quét mã QR / Nhập thẻ & OTP;
+    |Cổng thanh toán VNPay|
+    :Xử lý giao dịch;
+    if (Giao dịch thành công?) then (Có)
+      :Gửi kết quả thành công;
+      |Hệ thống|
+      :Xác nhận thanh toán thành công\n& Chốt đơn hàng;
+      |Khách hàng|
+      :Nhận thông báo thanh toán thành công;
+      stop
+    else (Không / Hủy)
+      :Báo giao dịch thất bại;
+      |Hệ thống|
+      :Ghi nhận lỗi thanh toán,\ngiữ đơn để khách thanh toán lại;
+      |Khách hàng|
+      :Nhận thông báo thất bại,\nchọn thanh toán lại hoặc đổi COD;
+      stop
+    endif
+  endif
+endif
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

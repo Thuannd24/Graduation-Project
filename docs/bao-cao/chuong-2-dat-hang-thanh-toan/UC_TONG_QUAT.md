@@ -1,51 +1,52 @@
-# Use Case tổng quát — Đặt hàng và thanh toán trực tuyến
+# Use case tổng — Order và Payment
 
-Module có **hai UC chính**, mỗi UC được triển khai thành Use Case phân rã, Activity, Sequence và sơ đồ trạng thái trong [trang hình vẽ](HINH_VE.md). Bộ hình trình bày theo ảnh mẫu người dùng cung cấp; nghiệp vụ vẫn theo source AuraTech.
+Chốt theo ảnh cuối người dùng duyệt ngày 24/11/2026: **2 actor, 11 UC, 13 quan hệ** (9 association, 3 extend, 1 include). Hai actor là **Khách hàng** và **Nhân viên**. Một khung hệ thống E-Commerce Order and Payment.
 
-![Use Case tổng quát](diagrams/01-use-case.svg)
+![Use case tổng](diagrams/uc_dat_hang_thanh_toan.svg)
 
-[PlantUML](diagrams/01-use-case.puml) · [SVG](diagrams/01-use-case.svg) · [PNG](diagrams/01-use-case.png)
+[SVG](diagrams/uc_dat_hang_thanh_toan.svg) · [PNG](diagrams/uc_dat_hang_thanh_toan.png) · [PlantUML](diagrams/uc_dat_hang_thanh_toan.puml)
 
-## Hai UC được chọn
+## Tác nhân và liên kết
 
-| Nội dung | UC04.1 — Đặt hàng trực tuyến | UC04.2 — Thanh toán đơn hàng qua VNPay |
-|---|---|---|
-| Mục tiêu | Ghi nhận đơn từ giỏ với giá, giao nhận và số lượng phù hợp | Hoàn tất thanh toán một đơn đã tồn tại |
-| Tác nhân chính | Khách hàng | Khách hàng |
-| Tác nhân hỗ trợ bên ngoài | Không có trong phạm vi hình | Cổng VNPay |
-| Tiền điều kiện | Đã đăng nhập, giỏ có sản phẩm | Đơn thuộc khách, còn hạn, PENDING hoặc AWAITING_PAYMENT |
-| Khởi phát | Khách xác nhận đặt hàng tại checkout | Chọn VNPay tại checkout hoặc thanh toán lại ở trang đơn |
-| Kết quả thành công | Có mã đơn, chi tiết, giá chính thức; sự kiện tạo đơn trong outbox; xóa giỏ | Payment SUCCESS và sự kiện thành công trong outbox; đơn được xác nhận khi xử lý sự kiện hợp lệ |
-| Ngoại lệ chính | Hết tồn, dữ liệu/ưu đãi lỗi, yêu cầu trùng, lỗi sau commit | Giao dịch lỗi/hết hạn, callback sai/trùng/muộn, retry |
-| Đối tượng của state | Order | Payment |
+| Actor | UC trực tiếp tham gia |
+| --- | --- |
+| Khách hàng | Quản lý giỏ hàng; Xem trước chi phí đơn hàng; Đặt hàng; Thanh toán đơn hàng; Xem kết quả thanh toán; Hủy đơn hàng |
+| Nhân viên | Xem kết quả thanh toán; Tra cứu danh sách giao dịch; Hủy đơn hàng |
 
-## Lý do tách
+Nhân viên giữ đúng tên trong ảnh, tương ứng STAFF. Không tự đổi thành actor ADMIN/STAFF hoặc thêm quan hệ kế thừa. ADMIN cũng có một số quyền tương tự trong code, nhưng không được vẽ thành actor riêng trên bản phạm vi này.
 
-CheckoutPage gọi tạo đơn trước, sau đó khởi tạo thanh toán. Nếu khởi tạo thanh toán lỗi, giao diện vẫn giữ mã đơn và chuyển sang trang chi tiết để thử lại. Vì vậy đặt hàng có kết quả độc lập, còn thanh toán có thể thực hiện lại trên cùng đơn.
+## Quan hệ UC
 
-Không dùng include giữa hai UC chính để biểu thị bước trước/sau: thanh toán lại không tạo đơn mới. Mối liên hệ được mô tả bằng tiền điều kiện/hậu điều kiện và thứ tự tương tác trong Activity/Sequence.
+- Áp dụng voucher **extend → Đặt hàng**.
+- Sử dụng điểm thưởng **extend → Đặt hàng**.
+- Thay đổi địa chỉ **extend → Đặt hàng**.
+- Thanh toán đơn hàng **include → Chọn phương thức thanh toán**.
 
-Trong sơ đồ phân rã, include chỉ phần hành vi bắt buộc; extend chỉ lựa chọn voucher/điểm ở preview. Các quan hệ này không chỉ thứ tự gọi API hoặc bắt buộc xử lý đồng bộ.
+Đặt hàng hiển thị ba extension point cùng tên với ba UC mở rộng. “Thay đổi địa chỉ” gồm chọn địa chỉ lưu khác hoặc nhập tên người nhận / SĐT / địa chỉ mới trước khi tạo đơn; không phải sửa đơn đã tạo.
 
-## Phạm vi nghiệp vụ
+Quản lý giỏ hàng giữ một UC ở cả hình tổng và hình Order; các thao tác xem, thêm, cập nhật số lượng, xóa mục, xóa toàn bộ được mô tả thành luồng. Giỏ có sản phẩm là tiền điều kiện Đặt hàng, không phải include.
 
-Khung hệ thống bao gồm phần đặt hàng và thanh toán của AuraTech. Redis, Kafka, kho và các vi dịch vụ là thành phần nội bộ, không phải tác nhân trong Use Case nghiệp vụ; chúng xuất hiện trong Sequence.
+Hủy đơn hàng là UC độc lập: không include/extend Đặt hàng hoặc Hoàn tiền trên hình này. Khởi tạo, retry và COD/VNPay là các bước/luồng thanh toán, không thêm lại thành UC con.
 
-Đăng nhập là tiền điều kiện. Quản lý tài khoản, giỏ hàng, COD và vận hành giao hàng không được mở rộng thành UC chính của bộ này. Các trạng thái giao/hoàn hàng được giữ để nối vòng đời Order, ngoài phạm vi UC đặt hàng. REFUND_PENDING là điểm bàn giao ngoài phạm vi thanh toán, không phải trạng thái kết thúc.
+## Hủy đơn hàng theo code
 
-“Xem thông tin đơn hàng và kết quả thanh toán” là chức năng hỗ trợ ở sơ đồ tổng quát, không chọn làm bộ đặc tả thứ ba.
+| Actor / trạng thái | Xử lý |
+| --- | --- |
+| Khách là chủ đơn; PENDING / AWAITING_PAYMENT / CONFIRMED | Cung cấp lý do, hủy trực tiếp sang CANCELLED, không chờ nhân viên duyệt |
+| Nhân viên; PENDING / AWAITING_PAYMENT / CONFIRMED | Cung cấp lý do, hủy đơn của khách sang CANCELLED |
+| Nhân viên; SHIPPED | Hủy giao hàng, chuyển RETURNING; chờ nhận lại hàng hoàn |
 
-## Phân rã hai UC
+OrderServiceImpl.cancelOrderInternal kiểm tra chủ đơn hoặc ADMIN/STAFF và trạng thái. Hủy trước giao phát OrderCancelledEvent; Payment xử lý hoàn nếu đã thu tiền và còn khoản cần hoàn. Nhánh đang giao chỉ kích hoạt đường hoàn sau khi xác nhận nhận lại hàng. Đây là luồng xử lý, không thêm UC Hoàn tiền hoặc Duyệt hủy vào bản chốt.
 
-| UC | Phần chức năng |
-|---|---|
-| Đặt hàng | Xem trước đơn; cung cấp giao nhận; kiểm tra khả năng đáp ứng |
-| Lựa chọn khi đặt hàng | Áp dụng mã giảm giá; sử dụng điểm thưởng. Preview chỉ dự tính, backend kiểm tra và áp dụng lại khi tạo đơn |
-| Thanh toán | Kiểm tra điều kiện; khởi tạo lượt; xác minh và ghi nhận kết quả |
-| Hỗ trợ thanh toán | Xem lại kết quả chính thức từ backend; retry là luồng thay thế trên cùng đơn |
+## Hai hình thành phần
 
-## Dùng trong Chương 2
+- [Order](diagrams/dat-hang/01-use-case.svg): 7 UC, 2 actor, 5 association, 3 extend.
+- [Payment](diagrams/thanh-toan/01-use-case.svg): 4 UC, 2 actor, 4 association, 1 include.
 
-Bắt đầu bằng sơ đồ tổng quát và bảng hai UC. Với từng UC, dùng Use Case phân rã để xác định phạm vi, Activity để mô tả luồng, Sequence để đối chiếu cách triển khai, state để giải thích trạng thái DB và sự kiện đến muộn.
+Hợp hai hình thành phần tạo đúng mô hình UC tổng; không thêm chức năng ngoài ảnh đã duyệt.
 
-Phương pháp trình bày tham khảo hai thẻ cuối của tài liệu nhóm: **Backup** (t.przan4jkdfvu) và **Báo cáo mẫu** (t.lqjrluy5ko5n). Hành vi lấy từ code; không dùng Order PAID hoặc PAYMENT_FAILED vì source không có các trạng thái đó.
+## Phạm vi rút gọn
+
+ADMIN, UC hoàn tiền do ADMIN thao tác, quản lý giao vận và xác nhận nhận hàng hoàn không có trên ba hình UC hiện hành. Các chức năng đó vẫn tồn tại trong code. Activity/sequence Hủy đơn nằm trong dat-hang/07 và 08. Hai hình thanh-toan/05 và 06 mô tả xử lý tiền tự động sau hủy, là luồng nội bộ chứ không thêm UC Hoàn tiền. Các bản ADMIN refund và Payment state đầy đủ được giữ riêng trong bo-tro/thanh-toan. State Order có phần giao vận màu xám để giải thích ngữ cảnh, không thêm UC vào bản chốt.
+
+[Mục lục hình](diagrams/index.html) · [Đối chiếu code](diagrams/DOI_CHIEU_2026-11-24.md).

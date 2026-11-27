@@ -1,0 +1,92 @@
+@startuml
+' Sơ đồ Use Case phân rã — Phân hệ Chiến dịch Khuyến mãi Tự động (promotion-service & Camunda 7)
+' Chuẩn hóa theo docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md
+left to right direction
+skinparam packageStyle rectangle
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.2
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+
+skinparam usecaseBackgroundColor #7ACFF5
+skinparam usecaseBorderColor #000000
+skinparam usecaseBorderThickness 1.2
+skinparam usecaseFontStyle bold
+
+skinparam actorBackgroundColor #7ACFF5
+skinparam actorBorderColor #000000
+skinparam actorFontStyle bold
+
+actor "Khách hàng" as Customer
+actor "Nhân viên" as Staff
+actor "Quản trị viên" as Admin
+actor "Sự kiện Kafka /\nBộ lập lịch Cron" as SysBroker
+
+Admin -up-|> Staff
+
+rectangle "Phân hệ Chiến dịch Khuyến mãi Tự động (Promotion & Camunda)" {
+
+  package "Tương tác Khách hàng" {
+    usecase "Xem chiến dịch ưu đãi đang chạy" as UC_C1
+    usecase "Xem ví voucher cá nhân" as UC_C2
+    usecase "Xem trước voucher áp dụng cho giỏ hàng" as UC_C3
+  }
+
+  package "Thiết kế & Vận hành Chiến dịch (Campaign Builder)" {
+    usecase "Dựng đồ thị chiến dịch trên Canvas\n(Trigger -> Condition -> Action -> End)" as UC_C4
+    usecase "Kiểm tra hợp lệ đồ thị workflow" as UC_C5
+    usecase "Triển khai chiến dịch lên Camunda Engine" as UC_C6
+    usecase "Bật / Tắt trạng thái chiến dịch" as UC_C7
+    usecase "Xem Dashboard thống kê hiệu quả" as UC_C8
+    usecase "Tra cứu lịch sử voucher đã phát" as UC_C9
+    usecase "Xóa chiến dịch khuyến mãi" as UC_C10
+  }
+
+  package "Thực thi Tự động (Camunda Engine Runtime)" {
+    usecase "Kích hoạt theo sự kiện nghiệp vụ\n(User mới, Đơn thành công, Churn Risk)" as UC_T1
+    usecase "Kích hoạt theo lịch trình định kỳ (Timer)" as UC_T2
+    usecase "Đánh giá điều kiện & rẽ nhánh Gateway" as UC_T3
+    usecase "Thực thi Service Task phát voucher" as UC_T4
+    usecase "Thực thi Service Task nâng hạng / cộng điểm" as UC_T5
+    usecase "Gửi email thông báo ưu đãi" as UC_T6
+    usecase "Tự động thu hồi voucher hết hạn" as UC_T7
+  }
+
+  usecase "Khóa chống kích hoạt trùng lặp (Idempotency)" as UC_Lock
+  usecase "Khấu trừ ngân sách chiến dịch (Pessimistic Lock)" as UC_Budget
+  usecase "Biên dịch sang BPMN 2.0 XML" as UC_Compile
+}
+
+Customer --> UC_C1
+Customer --> UC_C2
+Customer --> UC_C3
+
+Staff --> UC_C4
+Staff --> UC_C5
+Staff --> UC_C6
+Staff --> UC_C7
+Staff --> UC_C8
+Staff --> UC_C9
+Admin --> UC_C10
+
+SysBroker --> UC_T1
+SysBroker --> UC_T2
+SysBroker --> UC_T7
+
+UC_C6 ..> UC_C5 : <<include>>
+UC_C6 ..> UC_Compile : <<include>>
+UC_T1 ..> UC_Lock : <<include>>
+UC_T1 ..> UC_T3 : <<include>>
+UC_T3 ..> UC_T4 : <<extend>>
+UC_T3 ..> UC_T5 : <<extend>>
+UC_T3 ..> UC_T6 : <<extend>>
+UC_T4 ..> UC_Budget : <<include>>
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml

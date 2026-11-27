@@ -1,0 +1,32 @@
+@startuml
+' Ban chot: Khach hang / Nhan vien; 24/11/2026.
+left to right direction
+actor "Khách hàng" as Customer
+actor "Nhân viên" as Staff
+rectangle "E-Commerce Order and Payment" {
+  usecase "Quản lý giỏ hàng" as Cart
+  usecase "Xem trước chi phí đơn hàng" as Preview
+  usecase "Đặt hàng" as PlaceOrder
+  usecase "Áp dụng voucher" as Voucher
+  usecase "Sử dụng điểm thưởng" as Points
+  usecase "Thay đổi địa chỉ" as ChangeAddress
+  usecase "Hủy đơn hàng" as CancelOrder
+  usecase "Thanh toán đơn hàng" as Pay
+  usecase "Chọn phương thức thanh toán" as ChooseMethod
+  usecase "Xem kết quả thanh toán" as Result
+  usecase "Tra cứu danh sách giao dịch" as Transactions
+}
+Customer -- Cart
+Customer -- Preview
+Customer -- PlaceOrder
+Customer -- Pay
+Customer -- Result
+Customer -- CancelOrder
+Staff -- Result
+Staff -- Transactions
+Staff -- CancelOrder
+Voucher ..> PlaceOrder : <<extend>>
+Points ..> PlaceOrder : <<extend>>
+ChangeAddress ..> PlaceOrder : <<extend>>
+Pay ..> ChooseMethod : <<include>>
+@enduml

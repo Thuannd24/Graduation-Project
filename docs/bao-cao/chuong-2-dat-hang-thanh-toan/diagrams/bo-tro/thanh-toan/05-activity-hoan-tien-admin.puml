@@ -1,0 +1,107 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+!pragma useVerticalIf on
+skinparam wrapWidth 230
+title BỔ TRỢ — HOÀN TIỀN ADMIN VÀ TỰ ĐỘNG
+|Hệ thống Payment|
+start
+if (ADMIN chủ động hoàn?) then (có)
+  |Quản trị viên / TransactionsTab|
+  :Chọn giao dịch, nhập lý do, xác nhận hoàn tiền;
+  :POST /api/v1/admin/payments/refund\n{paymentId, amount, reason};
+  note right
+    FE chỉ hiện nút cho giao dịch VNPay thành công;
+    amount lấy từ tổng tiền hiển thị.
+    API hỗ trợ số tiền một phần; FE chưa có ô nhập số tiền riêng.
+  end note
+  |Hệ thống Payment|
+  :Kiểm tra ROLE_ADMIN và @Valid RefundRequest;
+  :Đọc Payment; yêu cầu SUCCESS / PARTIALLY_REFUNDED;\namount > 0 và không vượt phần còn được hoàn;
+  if (Quyền và điều kiện hợp lệ?) then (không)
+    :Trả lỗi; không thực hiện hoàn;
+    stop
+  endif
+else (sự kiện)
+  |Hệ thống Payment|
+  :Nhận sự kiện từ Order: hủy trước giao\nhoặc xác nhận nhận hàng hoàn;\nOutbox OrderCancelledEvent → payment-service;
+  |Hệ thống Payment|
+  :initiateAutoRefund(): khóa Payment;
+  if (Đã trả tiền và còn khoản chưa hoàn / đang hoàn?) then (có)
+    |Hệ thống Payment|
+    :Transaction: Payment=REFUND_PENDING;\ntạo Refund(PENDING) cho phần còn lại;
+    |Hệ thống Payment|
+    :Mỗi phút, nếu lấy được khóa:\nprocessPendingRefunds() đọc Refund(PENDING);
+  else (không)
+    |Hệ thống Payment|
+    :Payment PENDING → FAILED(ORDER_CANCELLED);\nkhông có Payment / trạng thái khác thì bỏ qua;
+    stop
+  endif
+endif
+|Hệ thống Payment|
+if (Giao dịch VNPay?) then (có)
+  |VNPay|
+  :Nhận yêu cầu hoàn tiền đã ký;\ntrả kết quả thành công / chưa rõ / từ chối;
+else (COD)
+  |Hệ thống Payment|
+  :Không gọi cổng; nhánh code ghi nhận hoàn COD;
+  note right
+    Đây là ghi nhận khoản hoàn ngoài hệ thống.
+    Code không thực hiện chuyển tiền / phát tiền mặt thực tế.
+  end note
+endif
+|Hệ thống Payment|
+:Transaction ngắn: khóa lại Payment\n(và Refund với worker), kiểm tra lại;
+note right
+  Gọi VNPay nằm ngoài transaction DB.
+  Nếu ADMIN vừa gọi cổng thành công nhưng kiểm tra lại
+  không còn hợp lệ: lưu khoản đã chuyển để đối soát,
+  không bỏ mất kết quả chuyển tiền (xem sequence).
+end note
+|Hệ thống Payment|
+if (Hoàn thành công / ghi nhận COD?) then (có)
+  |Hệ thống Payment|
+  :Refund=SUCCESS; completedAt;\nPayment=REFUNDED hoặc PARTIALLY_REFUNDED;\nOutbox RefundCompletedEvent cùng transaction;
+elseif (Lỗi tạm thời / chưa rõ?) then (có)
+  |Hệ thống Payment|
+  :Refund=PENDING; chưa đổi Payment sang đã hoàn;
+  |Hệ thống Payment|
+  :Thử lại ở các lượt sau;
+else (VNPay từ chối rõ ràng)
+  |Hệ thống Payment|
+  :Refund=PENDING_MANUAL; giữ Payment;\nkhông báo hoàn thành công;
+endif
+|Quản trị viên / TransactionsTab|
+:Nếu là request ADMIN: hiển thị message / status\ntừ RefundResponse; tải lại danh sách;
+note right
+  STAFF không có quyền gọi API hoàn tiền.
+  Khách chưa có API gửi yêu cầu hoàn riêng; có thể hủy đơn
+  và xem kết quả thanh toán / hoàn tiền từ chi tiết đơn.
+  Luồng tự động không đòi ADMIN duyệt ở mỗi lần chạy.
+end note
+stop
+@enduml

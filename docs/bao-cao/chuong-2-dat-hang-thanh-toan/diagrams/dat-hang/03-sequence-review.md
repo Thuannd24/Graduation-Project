@@ -1,3 +1,7 @@
+> Đồng bộ bản UC chốt cuối: tạo đơn/địa chỉ/voucher/điểm ở hình này; UC Hủy đơn là interaction riêng tại [08-sequence-huy-don.puml](08-sequence-huy-don.puml). Giữ 16 lifeline và các transaction/bù trừ đã đối chiếu.
+
+> Cập nhật 24/11/2026: giữ phần kỹ thuật đã duyệt, thêm tương tác sổ địa chỉ và preview trước tạo đơn; tùy chọn đổi thông tin giao hàng, voucher, điểm, chọn phương thức và lưu địa chỉ. Hình hiện có 16 lifeline. Phần phạm vi/đánh số cũ phía dưới là ghi chép lần duyệt trước; tham chiếu [đối chiếu hiện hành](../DOI_CHIEU_2026-11-24.md) khi có khác biệt.
+
 # Bản duyệt đầu tiên: sequence tạo đơn
 
 Ngày đối chiếu: 06/11/2026. Nguồn là working tree local tại thời điểm vẽ, HEAD `63852a2`; cấu hình đang sửa trong working tree cũng được đọc. Biểu đồ `dat-hang/03-sequence` đã được người dùng duyệt làm mẫu cho bộ còn lại. Đối chiếu của cả bộ nằm trong `../DOI_CHIEU_2026-11-06.md`.
@@ -37,7 +41,7 @@ Các đường dẫn dưới đây tính từ thư mục gốc repository.
 
 Đối chiếu tĩnh với source và cấu hình hiện có; không phải kết quả chạy end-to-end hoặc bảo đảm hệ thống đang triển khai giống cấu hình local. Các phép rút gọn ở trên được ghi rõ để không coi một diagram là toàn bộ hệ thống.
 
-Các file PNG và SVG được render trực tiếp từ cùng `03-sequence.puml` bằng PlantUML 1.2026.9, không dựng ảnh riêng khác nội dung nguồn. Mở SVG và phóng to để duyệt chi tiết 15 lifeline.
+Các file PNG và SVG được render trực tiếp từ cùng `03-sequence.puml` bằng PlantUML 1.2026.9, không dựng ảnh riêng khác nội dung nguồn. Mở SVG và phóng to để duyệt chi tiết 16 lifeline.
 
 Lệnh tái tạo (PowerShell, thay đường dẫn JAR theo máy):
 

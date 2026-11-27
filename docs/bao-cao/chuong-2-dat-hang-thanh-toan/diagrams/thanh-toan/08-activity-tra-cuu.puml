@@ -1,0 +1,69 @@
+@startuml
+' UC chot va source local doi chieu ngay 24/11/2026.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D6B669
+skinparam actorBackgroundColor #7DCFF0
+skinparam actorBorderColor #365A73
+skinparam usecaseBackgroundColor #BDE6F8
+skinparam usecaseBorderColor #365A73
+skinparam rectangleBackgroundColor #BDE6F8
+skinparam rectangleBorderColor #365A73
+skinparam stateBackgroundColor #BDE6F8
+skinparam stateBorderColor #365A73
+skinparam activityBackgroundColor #BDE6F8
+skinparam activityBorderColor #365A73
+skinparam activityDiamondBackgroundColor #FEF3C7
+skinparam activityDiamondBorderColor #365A73
+skinparam swimlaneTitleBackgroundColor #EFF6FF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneBorderColor #94A3B8
+
+
+!pragma useVerticalIf on
+skinparam wrapWidth 230
+title UC XEM KẾT QUẢ / TRA CỨU GIAO DỊCH — ACTIVITY
+caption Khách và Nhân viên tra cứu theo quyền; không cần chờ hoàn mới xem được.\nQuy trình: ../quy-trinh/01-activity-checkout-lien-thong; sequence và state: 02-06.
+|Khách hàng / Nhân viên|
+start
+if (Khách xem đơn của mình?) then (có)
+  :Mở chi tiết đơn hoặc quay về từ VNPay;
+  |Giao diện|
+  :GET /payments/order/{orderId}/status;
+  |Hệ thống Payment|
+  :Đọc summary / Payment; kiểm tra quyền chủ đơn;\ntrả result, trạng thái, canRetry, canSwitchToCod;
+  |Giao diện|
+  :Hiển thị kết quả server;\nkhông dùng query URL để kết luận đã thu tiền;
+  note right
+    Có thể poll 2 giây, tối đa 5 lượt
+    khi result=PENDING và !canRetry.
+  end note
+else (Nhân viên)
+  :Mở tab giao dịch trong khu vực vận hành;
+  |Giao diện|
+  :GET /admin/payments?page=0&size=1000;
+  |Hệ thống Payment|
+  :Kiểm tra quyền; đọc PaymentRepository.findAll(pageable);\ntrả trang giao dịch;
+  |Giao diện|
+  :Lọc / sắp xếp / phân trang tại FE;
+  |Khách hàng / Nhân viên|
+  :Xem danh sách; chọn giao dịch nếu cần chi tiết;
+  |Giao diện|
+  :Mở modal từ selectedTx đã tải;\nhiển thị kết quả thanh toán;
+endif
+|Khách hàng / Nhân viên|
+:Nhận kết quả tra cứu;
+stop
+legend bottom
+  Lỗi quyền / truy vấn: trả lỗi tại điểm phát sinh, không hiển thị kết quả thành công giả.
+  Nhân viên tham gia cả Xem kết quả thanh toán và Tra cứu danh sách giao dịch.
+  GET status cũng cho STAFF; luồng giao diện vận hành hiện xem từ dữ liệu danh sách.
+  Không có bước hủy đơn hoặc hoàn tiền bắt buộc sau khi xem giao dịch.
+endlegend
+@enduml

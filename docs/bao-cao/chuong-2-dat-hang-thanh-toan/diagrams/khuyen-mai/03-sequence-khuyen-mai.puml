@@ -1,0 +1,171 @@
+@startuml
+' Sơ đồ tuần tự thiết kế chi tiết — Quy trình Kích hoạt chiến dịch và Cấp phát voucher tự động (Happy Path)
+' Nhóm đối tượng theo đúng chuẩn phân tầng BCE: Actor -> Control -> Entity (giống Hình ảnh 26)
+
+<style>
+sequenceDiagram {
+  actor {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  boundary {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  control {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  entity {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+    FontStyle bold
+  }
+  lifeLine {
+    BackgroundColor #7ACFF5
+    LineColor #000000
+  }
+}
+</style>
+
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 10
+skinparam defaultFontStyle bold
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1.0
+skinparam ArrowFontStyle bold
+skinparam defaultTextAlignment center
+
+skinparam ActorBackgroundColor #7ACFF5
+skinparam ActorBorderColor #000000
+skinparam BoundaryBackgroundColor #7ACFF5
+skinparam BoundaryBorderColor #000000
+skinparam ControlBackgroundColor #7ACFF5
+skinparam ControlBorderColor #000000
+skinparam EntityBackgroundColor #7ACFF5
+skinparam EntityBorderColor #000000
+skinparam sequenceLifeLineBorderColor #000000
+skinparam sequenceLifeLineBackgroundColor #7ACFF5
+skinparam sequenceMessageAlign center
+
+hide footbox
+autonumber "<b>0:"
+
+title Sơ đồ tuần tự kích hoạt chiến dịch và cấp phát voucher tự động
+
+' Nhóm 1: Actor
+actor "Order / AI\nEvent" as EventSrc
+
+' Nhóm 2: Controls (Consumer -> Services -> Lock/Engine/Delegate -> Clients -> Repositories)
+control "PromotionKafka\nConsumer" as Consumer
+control "CampaignTrigger\nService" as TriggerSvc
+control "CampaignVariable\nEnricher" as Enricher
+control "RedisLock\nTemplate" as Redis
+control "Camunda\nRuntimeService" as Camunda
+control "IssueVoucher\nPercentDelegate" as Delegate
+control "VoucherIssuance\nServiceImpl" as IssueSvc
+control "CampaignBudget\nServiceImpl" as BudgetSvc
+control "Notification\nClient" as NotifClient
+control "Campaign\nRepository" as CampRepo
+control "IssuedVoucher\nRepository" as VoucRepo
+
+' Nhóm 3: Entities (Tất cả Entity đặt bên phải ngoài cùng)
+entity "Campaign" as CampEnt
+entity "IssuedVoucher" as VoucEnt
+
+EventSrc -> Consumer : publishEvent(orderSuccess / churnRisk)
+activate EventSrc #7ACFF5
+activate Consumer #7ACFF5
+
+Consumer -> TriggerSvc : triggerByEventType(triggerType, vars)
+activate TriggerSvc #7ACFF5
+
+TriggerSvc -> CampRepo : findActiveByTriggerType(triggerType, now)
+activate CampRepo #7ACFF5
+CampRepo -> CampEnt : readCampaigns()
+activate CampEnt #7ACFF5
+CampEnt --> CampRepo : return
+deactivate CampEnt
+CampRepo --> TriggerSvc : return campaigns
+deactivate CampRepo
+
+TriggerSvc -> Enricher : enrich(eventVariables)
+activate Enricher #7ACFF5
+Enricher -> Enricher : fetchMemberRankAndSpending()
+Enricher --> TriggerSvc : return enrichedVariables
+deactivate Enricher
+
+TriggerSvc -> TriggerSvc : passesTriggerFilter(campaign, vars)
+
+TriggerSvc -> Redis : setIfAbsent(lockKey, lockVal, 30s)
+activate Redis #7ACFF5
+Redis --> TriggerSvc : return true
+deactivate Redis
+
+TriggerSvc -> Camunda : startProcessInstanceById(processKey, businessKey, vars)
+activate Camunda #7ACFF5
+Camunda --> TriggerSvc : return processInstance
+deactivate TriggerSvc
+
+Camunda -> Camunda : evaluateExclusiveGateway(vars)
+
+Camunda -> Delegate : execute(DelegateExecution)
+activate Delegate #7ACFF5
+
+Delegate -> IssueSvc : issuePercent(userId, campaignId, percent, maxAmt, key)
+activate IssueSvc #7ACFF5
+
+IssueSvc -> BudgetSvc : reserveBudget(campaignId, maxAmt)
+activate BudgetSvc #7ACFF5
+
+BudgetSvc -> CampRepo : findByIdForUpdate(campaignId)
+activate CampRepo #7ACFF5
+CampRepo --> BudgetSvc : return campaign
+deactivate CampRepo
+
+BudgetSvc -> CampEnt : deductBudget(maxAmt)
+activate CampEnt #7ACFF5
+CampEnt --> BudgetSvc : return
+deactivate CampEnt
+
+BudgetSvc -> CampRepo : save(campaign)
+activate CampRepo #7ACFF5
+CampRepo --> BudgetSvc : return
+deactivate CampRepo
+
+BudgetSvc --> IssueSvc : return
+deactivate BudgetSvc
+
+IssueSvc -> VoucEnt : IssuedVoucher(code, userId, AVAILABLE)
+activate VoucEnt #7ACFF5
+VoucEnt --> IssueSvc : return voucher
+deactivate VoucEnt
+
+IssueSvc -> VoucRepo : save(voucher)
+activate VoucRepo #7ACFF5
+VoucRepo --> IssueSvc : return savedVoucher
+deactivate VoucRepo
+
+IssueSvc --> Delegate : return IssueVoucherResult
+deactivate IssueSvc
+
+Delegate -> NotifClient : sendNotification(userId, voucherCode)
+activate NotifClient #7ACFF5
+NotifClient --> Delegate : return HTTP 200 OK
+deactivate NotifClient
+
+Delegate --> Camunda : return completed
+deactivate Delegate
+
+deactivate Camunda
+deactivate Consumer
+deactivate EventSrc
+
+right footer Powered By Visual Paradigm Community Edition
+@enduml
