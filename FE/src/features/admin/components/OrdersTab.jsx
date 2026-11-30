@@ -297,7 +297,7 @@ export default function OrdersTab({
                 {paginatedOrders.map((o, idx) => {
                   const firstItem = o.items?.[0];
                   const imageSrc = getOrderItemImage(firstItem);
-                  const productNameStr = firstItem ? firstItem.productName || "Sản phẩm" : "Sản phẩm AuraTech";
+                  const productNameStr = firstItem ? firstItem.productName || "Sản phẩm" : "Sản phẩm ArecoX";
                   const otherItemsCount = o.items && o.items.length > 1 ? o.items.length - 1 : 0;
 
                   const payment = payments?.find(p => p.orderId === o.id);

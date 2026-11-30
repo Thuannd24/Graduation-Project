@@ -44,8 +44,8 @@ def _format_date(value: Optional[str]) -> str:
 
 
 LOGIN_REQUIRED_MSG = (
-    "Để tra cứu thông tin này, bạn vui lòng đăng nhập vào tài khoản AuraTech trước nhé. "
-    "👉 Đăng nhập ngay tại trang web hoặc app AuraTech."
+    "Để tra cứu thông tin này, bạn vui lòng đăng nhập vào tài khoản ArecoX trước nhé. "
+    "👉 Đăng nhập ngay tại trang web hoặc app ArecoX."
 )
 SERVICE_UNAVAILABLE_MSG = f"Aura chưa tra cứu được thông tin này lúc này, bạn vui lòng thử lại sau. {HOTLINE_SUFFIX}"
 
@@ -238,7 +238,7 @@ def get_user_vouchers(user_id: str, user_roles: Optional[str] = None, authorizat
 
 CANCEL_ORDER_GUIDE = (
     "Aura không thể huỷ đơn thay bạn, nhưng bạn có thể tự huỷ rất nhanh:\n"
-    "Vào mục \"Đơn hàng của tôi\" trên web/app AuraTech → chọn đơn cần huỷ → bấm \"Huỷ đơn\"\n"
+    "Vào mục \"Đơn hàng của tôi\" trên web/app ArecoX → chọn đơn cần huỷ → bấm \"Huỷ đơn\"\n"
     "(chỉ áp dụng khi đơn đang chờ xử lý, đang chờ thanh toán hoặc đã được xác nhận, "
     "chưa được giao cho đơn vị vận chuyển).\n"
     "Nếu đơn đã được giao cho đơn vị vận chuyển, bạn cần liên hệ hỗ trợ thay vì tự huỷ. "
@@ -269,7 +269,7 @@ def list_recent_orders(user_id: str, user_roles: Optional[str] = None, authoriza
 
     orders = [o for o in orders if not o.get("userId") or str(o.get("userId")) == str(user_id)]
     if not orders:
-        return _text_only("Bạn chưa có đơn hàng nào tại AuraTech.")
+        return _text_only("Bạn chưa có đơn hàng nào tại ArecoX.")
     orders.sort(key=lambda o: (o.get("createdAt") or "", o.get("id") or 0), reverse=True)
     recent = orders[:RECENT_ORDERS_LIMIT]
 

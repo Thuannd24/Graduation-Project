@@ -240,7 +240,7 @@ const STARTER_PROMPTS = [
 
 export default function AIChatbotWidget() {
   const location = useLocation();
-  const [popupText, setPopupText] = useState("AuraTech xin chào! 👋");
+  const [popupText, setPopupText] = useState("ArecoX xin chào! 👋");
   const [isOpen, setIsOpen] = useState(false);
   // Bong bóng chào chỉ hiện ngắn và không hiện lại trong phiên nếu khách đã tắt (tránh che nội dung trang).
   const [showPopup, setShowPopup] = useState(() => {
@@ -304,7 +304,7 @@ export default function AIChatbotWidget() {
       }, 3500);
       return () => clearTimeout(timer);
     } else {
-      setPopupText("AuraTech xin chào! 👋");
+      setPopupText("ArecoX xin chào! 👋");
       const timer = setTimeout(() => {
         setShowPopup(false);
       }, 6000);

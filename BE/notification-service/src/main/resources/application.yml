@@ -56,8 +56,8 @@ app:
       max-attempts: ${MAIL_RETRY_MAX_ATTEMPTS:3}
       backoff-ms: ${MAIL_RETRY_BACKOFF_MS:1000}
   brand:
-    name: AuraTech
+    name: ArecoX
     tagline: Công nghệ chính hãng · Giao nhanh toàn quốc
-    support-email: hotro@auratechvn.online
+    support-email: hotro@arecox.online
     logo-object: src/assets/images/logo.png
     logo-url: ${BRAND_LOGO_URL:}

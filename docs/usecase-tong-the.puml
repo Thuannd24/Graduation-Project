@@ -1,5 +1,5 @@
 @startuml usecase-tong-the
-' Use case tổng thể — AuraTech E-commerce (một khung hệ thống, các chức năng chính)
+' Use case tổng thể — ArecoX E-commerce (một khung hệ thống, các chức năng chính)
 ' Màu: xanh dương = khách hàng · xanh lá = nhân viên · cam = quản trị viên
 left to right direction
 skinparam shadowing false
@@ -14,7 +14,7 @@ actor "Quản trị viên" as Admin
 actor "Cổng thanh toán\nVNPay" as VNP
 Admin -up-|> Staff
 
-rectangle "Hệ thống thương mại điện tử AuraTech" {
+rectangle "Hệ thống thương mại điện tử ArecoX" {
 
   ' ===== Khách hàng =====
   usecase "Đăng ký tài khoản" as C1 #DCEBFA

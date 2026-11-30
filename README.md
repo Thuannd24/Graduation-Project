@@ -1,4 +1,4 @@
-# AuraTech — Hệ Thống Thương Mại Điện Tử Phân Tán (Microservices)
+# ArecoX — Hệ Thống Thương Mại Điện Tử Phân Tán (Microservices)
 
 
 **Stack:** Spring Boot 3.x · Spring Cloud Gateway · Netflix Eureka · FastAPI · ReactJS · Vite · MariaDB · MongoDB · Redis · Kafka · Elasticsearch · MinIO · Keycloak 24.x

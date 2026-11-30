@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 
 CONTEXT_BLOCK_RE = re.compile(r"## CONTEXT[^\n]*\n(.*?)(?:\n## |\Z)", re.DOTALL)
 GREETING_MOCK_REPLY = (
-    "Chào bạn! Aura là trợ lý AI của AuraTech. Aura có thể giúp bạn tìm sản phẩm, "
+    "Chào bạn! Aura là trợ lý AI của ArecoX. Aura có thể giúp bạn tìm sản phẩm, "
     "tra đơn hàng hoặc giải đáp chính sách. Bạn cần hỗ trợ gì hôm nay? 😊"
 )
 
@@ -261,7 +261,7 @@ class ProductRagService:
         if in_range:
             in_range.sort(key=lambda c: (-(c.get("ratingAvg") or 0), -(c.get("salesCount") or 0), _price_of(c)))
             picked = self._diverse(in_range, PRICE_RESULT_LIMIT, by_term=terms or (GIFT_TERMS if gift else []))
-            note = f"Các sản phẩm ({label}) có giá {price_range.describe()} đang bán tại AuraTech:"
+            note = f"Các sản phẩm ({label}) có giá {price_range.describe()} đang bán tại ArecoX:"
             return self._attach_specs(picked), note
 
         def distance(c):

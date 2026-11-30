@@ -4,7 +4,7 @@ export default function NotFoundPage() {
   return (
     <section className="not-found">
       <h1>Không tìm thấy trang</h1>
-      <p>Route này chưa được khai báo trong AuraTech.</p>
+      <p>Route này chưa được khai báo trong ArecoX.</p>
       <Link className="primary-cta" to="/">Về trang chủ</Link>
     </section>
   );

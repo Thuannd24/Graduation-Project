@@ -1,7 +1,7 @@
 # Chính sách giao hàng
 
 > **Danh mục:** Giao hàng & Vận chuyển
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
@@ -12,7 +12,7 @@
 
 ### 1. Tra cứu đơn hàng online
 
-Tính năng tra cứu đơn hàng bằng mã đơn hàng và số điện thoại. Quý khách vui lòng **đăng nhập** và truy cập **lịch sử mua hàng** để xem chi tiết, hoặc xem đơn hàng trong [**Profile**](https://auratechvn.online/profile?tab=account).
+Tính năng tra cứu đơn hàng bằng mã đơn hàng và số điện thoại. Quý khách vui lòng **đăng nhập** và truy cập **lịch sử mua hàng** để xem chi tiết, hoặc xem đơn hàng trong [**Profile**](https://arecox.online/profile?tab=account).
 
 ---
 
@@ -53,7 +53,7 @@ Thanh toán online qua cổng **VNPay** (thẻ ATM nội địa/Internet Banking
 
 #### a. Phạm vi áp dụng
 
-AuraTech giao hàng toàn quốc qua đối tác vận chuyển, tại địa chỉ khách hàng cung cấp khi đặt hàng.
+ArecoX giao hàng toàn quốc qua đối tác vận chuyển, tại địa chỉ khách hàng cung cấp khi đặt hàng.
 
 #### b. Hình thức giao hàng
 
@@ -79,14 +79,14 @@ AuraTech giao hàng toàn quốc qua đối tác vận chuyển, tại địa ch
 
 > **Ngày làm việc** là các ngày từ thứ 2 đến thứ 6, không bao gồm thứ 7, Chủ nhật và ngày Lễ, Tết theo quy định pháp luật.
 >
-> **Lưu ý:** AuraTech hoàn lại số tiền khách đã thanh toán cho đơn hàng bị hủy.
+> **Lưu ý:** ArecoX hoàn lại số tiền khách đã thanh toán cho đơn hàng bị hủy.
 
 ---
 
 ### 5. Hàng hóa đảm bảo
 
 - Sản phẩm được **quấn bọt khí** trước khi bỏ vào hộp carton và đóng gói trước camera ghi hình.
-- Đơn hàng **trên 1 triệu đồng** được dán **tem vỡ logo AuraTech** ngoài hộp carton.
+- Đơn hàng **trên 1 triệu đồng** được dán **tem vỡ logo ArecoX** ngoài hộp carton.
 - Trường hợp hộp hàng khi giao đến **không còn nguyên vẹn**, ẩm ướt, móp méo hoặc mất tem vỡ — vui lòng **từ chối nhận** và liên hệ tổng đài **0389.468.847** để xử lý.
 
 ---
@@ -100,7 +100,7 @@ AuraTech giao hàng toàn quốc qua đối tác vận chuyển, tại địa ch
 
 > **Lưu ý:** Các thất thoát, hư hỏng sản phẩm trong quá trình vận chuyển **sẽ không được** hưởng chế độ đổi trả và bảo hành.
 
-- AuraTech hỗ trợ chi phí vận chuyển với trường hợp sản phẩm phát sinh lỗi **trong 15 ngày**.
+- ArecoX hỗ trợ chi phí vận chuyển với trường hợp sản phẩm phát sinh lỗi **trong 15 ngày**.
 
 ---
 

@@ -14,10 +14,6 @@ class ChatbotSettings(BaseModel):
     API_V1_STR: str = "/api/v1"
     PORT: int = 8002
 
-    # Model Configurations
-    INTENT_MODEL_NAME: str = os.getenv("INTENT_MODEL_NAME", "vinai/phobert-base")
-    SENTIMENT_MODEL_NAME: str = os.getenv("SENTIMENT_MODEL_NAME", "wonrax/phobert-base-vietnamese-sentiment")
-    
     # Product search: AI/search-service's /api/v1/search is 100% mock data (no real
     # Elasticsearch/DB query anywhere in it), so product_search/price_inquiry call BE's
     # real product-service search directly instead — same read-only pattern as

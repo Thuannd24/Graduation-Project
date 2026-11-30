@@ -1447,7 +1447,7 @@ export default function ProfilePage() {
                     {/* Top Row: Brand & Rank Badge */}
                     <div className="flex items-start justify-between z-10">
                       <div>
-                        <p className="text-[10px] font-extrabold uppercase tracking-widest text-white/80">AuraTech Shop</p>
+                        <p className="text-[10px] font-extrabold uppercase tracking-widest text-white/80">ArecoX Shop</p>
                         <p className="text-[8px] text-white/50 tracking-wider">MEMBERSHIP CARD</p>
                       </div>
                       <span className={`text-[9px] font-bold tracking-widest px-2.5 py-0.5 rounded-full uppercase ${cardStyle.badgeBg}`}>
@@ -1554,7 +1554,7 @@ export default function ProfilePage() {
               <div className="bg-surface-container-lowest rounded-lg border border-surface-container-highest p-md space-y-md">
                 <div className="border-b border-surface-container-highest pb-xs flex items-center justify-between">
                   <div>
-                    <h3 className="font-bold text-headline-md text-on-surface">Chính sách & Quy định AuraTech</h3>
+                    <h3 className="font-bold text-headline-md text-on-surface">Chính sách & Quy định ArecoX</h3>
                     <p className="text-xs text-secondary mt-1">Thông tin chính thức về bảo hành, đổi trả, giao nhận và các dịch vụ khác.</p>
                   </div>
                   <Icon className="text-primary text-[24px]" name="gavel" />
@@ -1614,7 +1614,7 @@ export default function ProfilePage() {
             {/* Drawer Header with user info */}
             <div className="flex flex-col gap-sm p-md bg-gradient-to-r from-[#c82229] to-[#ec5158] text-white shrink-0">
               <div className="flex items-center justify-between">
-                <span className="font-orbitron font-black text-base tracking-wider">AuraTech Profile</span>
+                <span className="font-orbitron font-black text-base tracking-wider">ArecoX Profile</span>
                 <button
                   onClick={() => setIsMobileSidebarOpen(false)}
                   className="text-white bg-transparent border-0 p-1 cursor-pointer flex items-center hover:bg-white/10 rounded-full"

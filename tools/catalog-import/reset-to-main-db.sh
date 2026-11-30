@@ -30,7 +30,7 @@ for arg in "$@"; do
 done
 
 echo "=========================================================="
-echo "  AuraTech - Catalog & Inventory Database Reset to Baseline"
+echo "  ArecoX - Catalog & Inventory Database Reset to Baseline"
 echo "=========================================================="
 
 # 1. Truncate MariaDB ecommerce_product_db

@@ -1,12 +1,12 @@
 # Danh mục sản phẩm & Thương hiệu kinh doanh
 
 > **Danh mục:** Thông tin sản phẩm
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-07-27
 
 ---
 
-AuraTech là hệ thống bán lẻ công nghệ uy tín, phân phối chính hãng các sản phẩm từ những thương hiệu hàng đầu thế giới. Dưới đây là danh mục các nhóm sản phẩm và thương hiệu đang kinh doanh tại hệ thống cửa hàng và website AuraTech.
+ArecoX là hệ thống bán lẻ công nghệ uy tín, phân phối chính hãng các sản phẩm từ những thương hiệu hàng đầu thế giới. Dưới đây là danh mục các nhóm sản phẩm và thương hiệu đang kinh doanh tại hệ thống cửa hàng và website ArecoX.
 
 ---
 

@@ -4,13 +4,13 @@
         ${msg("loginAccountTitle")}
     <#elseif section = "form">
     <div class="techstore-login-grid">
-        <!-- Left Column: AuraTech Member Promo -->
+        <!-- Left Column: ArecoX Member Promo -->
         <div class="techstore-promo-col">
             <div class="techstore-logo-row">
-                <span class="techstore-badge">AURATECH</span>
+                <span class="techstore-badge">ARECOX</span>
                 <span class="techstore-sub-badge">MEMBER</span>
             </div>
-            <h2 class="promo-title">Nhập hội khách hàng thành viên AuraTech</h2>
+            <h2 class="promo-title">Nhập hội khách hàng thành viên ArecoX</h2>
             <p class="promo-subtitle">Tích điểm mỗi đơn hàng, thăng hạng nhận nhiều ưu đãi hơn</p>
 
             <div class="promo-box">
@@ -78,7 +78,7 @@
                     }, 1000);
                 </script>
             <#else>
-                <h2 class="form-title">Đăng nhập AuraTech</h2>
+                <h2 class="form-title">Đăng nhập ArecoX</h2>
                 
                 <div id="kc-form">
                   <div id="kc-form-wrapper">

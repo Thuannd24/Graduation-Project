@@ -36,9 +36,9 @@ export default function Footer() {
         
         {/* Brand Information Section */}
         <section className="flex flex-col gap-5">
-          <Link className="flex items-center select-none hover:opacity-90 transition-opacity font-orbitron text-2xl tracking-wider uppercase" to="/">
-            <span className="font-black text-slate-900 drop-shadow-[0_2px_4px_rgba(0,0,0,0.06)]">Aura</span>
-            <span className="font-light text-rose-600 text-lg border-l border-slate-300 pl-2 ml-2 tracking-widest">Tech</span>
+          <Link className="flex items-center gap-0.5 select-none hover:opacity-95 transition-opacity font-orbitron text-2xl tracking-wider uppercase" to="/">
+            <span className="font-black leading-none text-slate-900 drop-shadow-[0_2px_4px_rgba(0,0,0,0.06)]">Areco</span>
+            <span className="font-black text-3xl leading-none bg-gradient-to-tr from-red-600 to-rose-500 bg-clip-text text-transparent">X</span>
           </Link>
           <div className="flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 mt-2 shadow-sm">
             <div className="p-2.5 bg-red-500/10 rounded-xl text-red-600">
@@ -141,7 +141,7 @@ export default function Footer() {
 
       {/* Copyright footer bottom */}
       <div className="max-w-container-max mx-auto px-6 mt-16 pt-8 border-t border-slate-200 flex justify-center items-center text-xs text-slate-400">
-        <p>© 2026 AuraTech. Tất cả các quyền được bảo lưu.</p>
+        <p>© 2026 ArecoX. Tất cả các quyền được bảo lưu.</p>
       </div>
     </footer>
   );

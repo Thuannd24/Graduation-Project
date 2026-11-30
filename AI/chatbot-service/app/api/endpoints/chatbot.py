@@ -15,7 +15,7 @@ router = APIRouter()
 
 OFFTOPIC_MSG = (
     "Xin lỗi bạn, Aura chỉ có thể hỗ trợ các vấn đề liên quan đến mua sắm và dịch vụ "
-    "của AuraTech thôi nhé. Aura có thể giúp bạn tìm sản phẩm, tra đơn hàng hoặc giải đáp "
+    "của ArecoX thôi nhé. Aura có thể giúp bạn tìm sản phẩm, tra đơn hàng hoặc giải đáp "
     "chính sách bảo hành không? 😊"
 )
 POLICY_REJECT_MSG = (
@@ -233,7 +233,7 @@ def handle_chat_message(
             items = policy_rag_service.retrieve(user_message)
             if not items:
                 confidence = "ok"
-                retrieved_context_str = "Tư vấn các chính sách bảo hành, đổi trả, giao hàng của AuraTech."
+                retrieved_context_str = "Tư vấn các chính sách bảo hành, đổi trả, giao hàng của ArecoX."
             else:
                 max_score = max((item["score"] for item in items), default=0.0)
                 confidence = policy_rag_service.classify_confidence(max_score)

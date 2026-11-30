@@ -17,13 +17,13 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
 
   private final NotificationTemplateRepository templateRepository;
 
-  @Value("${app.brand.name:AuraTech}")
+  @Value("${app.brand.name:ArecoX}")
   private String brandName;
 
   @Value("${app.brand.tagline:Công nghệ chính hãng · Giao nhanh toàn quốc}")
   private String brandTagline;
 
-  @Value("${app.brand.support-email:hotro@auratechvn.online}")
+  @Value("${app.brand.support-email:hotro@arecox.online}")
   private String supportEmail;
 
   @Value("${app.frontend-url:http://localhost:5173}")
@@ -35,7 +35,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
   @Value("${minio.bucket-name:product-images}")
   private String minioBucketName;
 
-  @Value("${app.brand.logo-object:site/auratech-logo.png}")
+  @Value("${app.brand.logo-object:site/arecox-logo.png}")
   private String brandLogoObject;
 
   @Value("${app.brand.logo-url:}")
@@ -59,17 +59,17 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
     seedOrUpdate(
         "welcome_template",
         "Email chào mừng thành viên mới",
-        "Chào mừng bạn đến với AuraTech!",
+        "Chào mừng bạn đến với ArecoX!",
         emailShell(
             "#4f46e5",
             "👋",
-            "Chào mừng bạn đến với AuraTech!",
+            "Chào mừng bạn đến với ArecoX!",
             """
                 <p style="margin:0 0 16px;font-size:15px;line-height:1.75;color:#334155;">
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Cảm ơn bạn đã tin tưởng và đăng ký tài khoản tại <strong>AuraTech</strong>.
+                  Cảm ơn bạn đã tin tưởng và đăng ký tài khoản tại <strong>ArecoX</strong>.
                   Tài khoản của bạn đã sẵn sàng — hãy khám phá hàng ngàn sản phẩm công nghệ chính hãng với ưu đãi độc quyền dành riêng cho thành viên mới.
                 </p>
                 """
@@ -84,7 +84,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                     </tr>
                     <tr>
                       <td style="padding:6px 0;color:#64748b;">Ứng dụng:</td>
-                      <td style="padding:6px 0;font-weight:600;color:#0f172a;text-align:right;">Hệ thống bán lẻ AuraTech</td>
+                      <td style="padding:6px 0;font-weight:600;color:#0f172a;text-align:right;">Hệ thống bán lẻ ArecoX</td>
                     </tr>
                   </table>
                 </div>
@@ -93,23 +93,23 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
     seedOrUpdate(
         "sms_otp_template",
         "SMS OTP xác thực",
-        "Mã OTP AuraTech",
-        "[AuraTech] Ma xac thuc cua ban la {{otpCode}}. Hieu luc trong {{expireMinutes}} phut. Khong chia se ma nay voi bat ky ai.",
+        "Mã OTP ArecoX",
+        "[ArecoX] Ma xac thuc cua ban la {{otpCode}}. Hieu luc trong {{expireMinutes}} phut. Khong chia se ma nay voi bat ky ai.",
         "SMS");
     seedOrUpdate(
         "promotion_voucher_template",
         "Email thông báo voucher khuyến mãi",
-        "Bạn nhận được voucher từ AuraTech!",
+        "Bạn nhận được voucher từ ArecoX!",
         emailShell(
             "#8b5cf6",
             "🎁",
-            "Quà tặng đặc biệt từ AuraTech",
+            "Quà tặng đặc biệt từ ArecoX",
             """
                 <p style="margin:0 0 16px;font-size:15px;line-height:1.75;color:#334155;">
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Nhằm tri ân sự đồng hành của bạn, AuraTech xin gửi tặng bạn một mã giảm giá đặc biệt. Hãy áp dụng mã này khi thanh toán để được chiết khấu trực tiếp cho đơn hàng của bạn.
+                  Nhằm tri ân sự đồng hành của bạn, ArecoX xin gửi tặng bạn một mã giảm giá đặc biệt. Hãy áp dụng mã này khi thanh toán để được chiết khấu trực tiếp cho đơn hàng của bạn.
                 </p>
                 """
                 + voucherBox("{{voucherCode}}")
@@ -128,7 +128,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Cảm ơn bạn đã mua sắm tại AuraTech. Đơn hàng của bạn đã được tiếp nhận và đang chờ xử lý thanh toán / vận chuyển.
+                  Cảm ơn bạn đã mua sắm tại ArecoX. Đơn hàng của bạn đã được tiếp nhận và đang chờ xử lý thanh toán / vận chuyển.
                 </p>
                 """
                 + shopeeButton("Xem chi tiết đơn hàng", frontendUrl + "/order/{{orderId}}")
@@ -148,7 +148,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Đơn hàng của bạn đã được hủy thành công trên hệ thống AuraTech. Nếu bạn không thực hiện thao tác này, vui lòng liên hệ bộ phận hỗ trợ ngay.
+                  Đơn hàng của bạn đã được hủy thành công trên hệ thống ArecoX. Nếu bạn không thực hiện thao tác này, vui lòng liên hệ bộ phận hỗ trợ ngay.
                 </p>
                 """
                 + shopeeButton("Quay lại cửa hàng", frontendUrl)
@@ -167,7 +167,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Giao dịch thanh toán cho đơn hàng của bạn đã hoàn tất. AuraTech sẽ tiến hành đóng gói và giao hàng trong thời gian sớm nhất.
+                  Giao dịch thanh toán cho đơn hàng của bạn đã hoàn tất. ArecoX sẽ tiến hành đóng gói và giao hàng trong thời gian sớm nhất.
                 </p>
                 """
                 + shopeeButton("Xem chi tiết đơn hàng", frontendUrl + "/order/{{orderId}}")
@@ -205,7 +205,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  AuraTech đã hoàn tiền cho đơn hàng của bạn. Với thanh toán VNPay, tiền sẽ về tài khoản/thẻ theo thời gian xử lý của ngân hàng (thường 1–7 ngày làm việc); với đơn COD, bộ phận hỗ trợ sẽ liên hệ để chuyển khoản lại cho bạn.
+                  ArecoX đã hoàn tiền cho đơn hàng của bạn. Với thanh toán VNPay, tiền sẽ về tài khoản/thẻ theo thời gian xử lý của ngân hàng (thường 1–7 ngày làm việc); với đơn COD, bộ phận hỗ trợ sẽ liên hệ để chuyển khoản lại cho bạn.
                 </p>
                 """
                 + "{{refundInfoHtml}}"
@@ -225,7 +225,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Xin chào bạn,
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Đơn hàng của bạn đã được bàn giao cho đơn vị đối tác vận chuyển của AuraTech và đang trên đường giao tới địa chỉ của bạn.
+                  Đơn hàng của bạn đã được bàn giao cho đơn vị đối tác vận chuyển của ArecoX và đang trên đường giao tới địa chỉ của bạn.
                 </p>
                 """
                 + shopeeButton("Theo dõi hành trình đơn", frontendUrl + "/order/{{orderId}}")
@@ -248,7 +248,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                   Đơn hàng của bạn đã được giao thành công ngày hôm nay.
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.75;color:#334155;">
-                  Vui lòng đăng nhập hệ thống AuraTech để xác nhận bạn đã nhận được đầy đủ hàng hóa và hài lòng với chất lượng sản phẩm.
+                  Vui lòng đăng nhập hệ thống ArecoX để xác nhận bạn đã nhận được đầy đủ hàng hóa và hài lòng với chất lượng sản phẩm.
                 </p>
                 """
                 + shopeeButton("Đã nhận hàng", frontendUrl + "/order/{{orderId}}")
@@ -258,17 +258,17 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
     seedOrUpdate(
         "vip_membership_promo_template",
         "Email mời dùng thử gói thành viên VIP",
-        "Tặng bạn gói thành viên AuraTech VIP — MIỄN PHÍ 14 ngày!",
+        "Tặng bạn gói thành viên ArecoX VIP — MIỄN PHÍ 14 ngày!",
         emailShell(
             "#f59e0b",
             "🌟",
-            "Trải nghiệm AuraTech VIP",
+            "Trải nghiệm ArecoX VIP",
             """
                 <p style="margin:0 0 16px;font-size:15px;line-height:1.75;color:#334155;">
                   Xin chào {{customerName}},
                 </p>
                 <p style="margin:0 0 20px;font-size:15px;line-height:1.75;color:#334155;">
-                  AuraTech vừa gửi tặng bạn gói thành viên <strong>AuraTech VIP</strong> hoàn toàn
+                  ArecoX vừa gửi tặng bạn gói thành viên <strong>ArecoX VIP</strong> hoàn toàn
                   <strong>MIỄN PHÍ trong 14 ngày</strong>. Kích hoạt để nhận các đặc quyền thăng hạng, giao hàng nhanh và tích lũy điểm thưởng.
                 </p>
                 """
@@ -391,7 +391,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
             </tr>
             <tr>
               <td style="padding:6px 0;color:#64748b;">Người bán:</td>
-              <td style="padding:6px 0;font-weight:600;color:#0f172a;text-align:right;">AuraTech</td>
+              <td style="padding:6px 0;font-weight:600;color:#0f172a;text-align:right;">ArecoX</td>
             </tr>
             <tr>
               <td style="padding:6px 0;color:#64748b;">Trạng thái đơn:</td>
@@ -410,10 +410,10 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
             Bạn không hài lòng về sản phẩm hoặc dịch vụ nhận được?
           </p>
           <p style="margin:0 0 12px;font-size:13px;color:#64748b;line-height:1.55;">
-            Bạn có thể gửi yêu cầu <strong>Trả hàng/Hoàn tiền</strong> trên ứng dụng hoặc website của AuraTech trong vòng 3 ngày kể từ khi nhận hàng.
+            Bạn có thể gửi yêu cầu <strong>Trả hàng/Hoàn tiền</strong> trên ứng dụng hoặc website của ArecoX trong vòng 3 ngày kể từ khi nhận hàng.
           </p>
           <p style="margin:0;font-size:11px;color:#94a3b8;line-height:1.55;font-style:italic;">
-            Lưu ý: AuraTech sẽ từ chối hỗ trợ các khiếu nại phát sinh sau khi bạn đã xác nhận hài lòng hoặc quá thời hạn 3 ngày nêu trên.
+            Lưu ý: ArecoX sẽ từ chối hỗ trợ các khiếu nại phát sinh sau khi bạn đã xác nhận hài lòng hoặc quá thời hạn 3 ngày nêu trên.
           </p>
         </div>
         """;

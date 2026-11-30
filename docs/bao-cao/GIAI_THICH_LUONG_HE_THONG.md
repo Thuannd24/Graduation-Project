@@ -1,4 +1,4 @@
-# Giải thích chi tiết các luồng của hệ thống AuraTech
+# Giải thích chi tiết các luồng của hệ thống ArecoX
 
 > **Dành cho ai:** thành viên nhóm cần *hiểu thật sự* hệ thống chạy thế nào, để test, viết Chương 3 và trả lời hội đồng.
 > **Cách viết:** mỗi luồng kể lại **từng bước như một câu chuyện**, rồi mới đến chi tiết kỹ thuật, kèm "vì sao làm vậy"

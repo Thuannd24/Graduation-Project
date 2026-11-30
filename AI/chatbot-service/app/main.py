@@ -38,6 +38,6 @@ def health_check():
     return {
         "status": "UP",
         "service": chatbot_settings.PROJECT_NAME,
-        "intent_model": chatbot_settings.INTENT_MODEL_NAME,
-        "sentiment_model": chatbot_settings.SENTIMENT_MODEL_NAME
+        "llm_model": chatbot_settings.DEEPSEEK_MODEL_NAME,
+        "policy_embedding_model": chatbot_settings.POLICY_EMBEDDING_MODEL,
     }

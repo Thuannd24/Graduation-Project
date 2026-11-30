@@ -101,9 +101,9 @@ export default function Header() {
             <Icon className="text-2xl" name="menu" />
           </button>
 
-          <Link className="flex items-center select-none hover:opacity-90 transition-opacity font-orbitron text-xl md:text-2xl tracking-wider uppercase" to="/">
-            <span className="font-black text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.4)]">Aura</span>
-            <span className="font-light text-rose-100/90 text-sm md:text-lg border-l border-white/20 pl-2 ml-2 tracking-widest">Tech</span>
+          <Link className="flex items-center gap-0.5 select-none hover:opacity-95 transition-opacity font-orbitron text-xl md:text-2xl tracking-wider uppercase" to="/">
+            <span className="font-black leading-none text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.4)]">Areco</span>
+            <span className="font-black text-2xl md:text-3xl leading-none text-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.65)]">X</span>
           </Link>
 
           <div id="category-dropdown-container" className="hidden md:block relative">
@@ -210,7 +210,7 @@ export default function Header() {
           <div className="relative flex w-4/5 max-w-[280px] flex-col bg-white dark:bg-slate-900 shadow-xl h-full z-10 transition-transform">
             {/* Drawer Header */}
             <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-[#c82229] to-[#ec5158] text-white">
-              <span className="font-orbitron font-black text-lg tracking-wider">AuraTech Menu</span>
+              <span className="font-orbitron font-black text-lg tracking-wider">ArecoX Menu</span>
               <button
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="text-white bg-transparent border-0 p-1 cursor-pointer flex items-center"

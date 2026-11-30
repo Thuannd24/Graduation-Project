@@ -59,7 +59,7 @@ export default function WarrantyTab() {
             Tra cứu thời hạn bảo hành
           </h3>
           <p className="text-xs text-secondary mt-1">
-            Kiểm tra thông tin chi tiết và thời gian bảo hành còn lại cho các sản phẩm có bảo hành đã mua tại AuraTech.
+            Kiểm tra thông tin chi tiết và thời gian bảo hành còn lại cho các sản phẩm có bảo hành đã mua tại ArecoX.
           </p>
         </div>
       </div>

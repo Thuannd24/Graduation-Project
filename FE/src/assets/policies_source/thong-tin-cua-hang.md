@@ -1,7 +1,7 @@
-# Thông Tin Cửa Hàng & Liên Hệ Hỗ Trợ — AuraTech
+# Thông Tin Cửa Hàng & Liên Hệ Hỗ Trợ — ArecoX
 
 > **Danh mục:** Thông tin cửa hàng
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
@@ -11,8 +11,8 @@
 | Kênh | Thông tin | Giờ hoạt động |
 |---|---|---|
 | **Tổng đài** | 0389.468.847 (miễn phí) | 8:00 – 22:00 hàng ngày |
-| **Email** | support@auratechvn.online | Phản hồi trong 24h làm việc |
-| **Facebook** | facebook.com/AuraTechVN | 8:00 – 22:00 hàng ngày |
+| **Email** | support@arecox.online | Phản hồi trong 24h làm việc |
+| **Facebook** | facebook.com/ArecoXVN | 8:00 – 22:00 hàng ngày |
 | **Chatbot website** | Góc dưới phải màn hình | 24/7 tự động |
 
 > **Lưu ý:** Tổng đài **0389.468.847** hoàn toàn **miễn phí cước** cho mọi mạng di động và điện thoại cố định trên toàn quốc.
@@ -21,7 +21,7 @@
 
 ## 2. Kênh bán hàng
 
-AuraTech hiện bán hàng **trực tuyến qua website**. Website chưa có trang tra cứu hệ thống cửa hàng và chưa hỗ trợ nhận hàng tại cửa hàng.
+ArecoX hiện bán hàng **trực tuyến qua website**. Website chưa có trang tra cứu hệ thống cửa hàng và chưa hỗ trợ nhận hàng tại cửa hàng.
 
 ---
 

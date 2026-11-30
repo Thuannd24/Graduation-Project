@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Scrape, mirror ảnh lên R2, và import catalog vào AuraTech product-service",
+  "description": "Scrape, mirror ảnh lên R2, và import catalog vào ArecoX product-service",
   "scripts": {
     "reset-db": "node -e \"console.log('Please execute ./reset-to-main-db.ps1 (PowerShell) or ./reset-to-main-db.sh (Bash)')\"",
     "setup": "node setup.mjs",

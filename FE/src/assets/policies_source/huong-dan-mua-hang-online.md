@@ -1,16 +1,16 @@
 # Hướng dẫn mua hàng và thanh toán trực tuyến
 
 > **Danh mục:** Hướng dẫn mua hàng
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
 
-Website https://auratechvn.online hỗ trợ 2 hình thức thanh toán: thanh toán online **miễn phí** qua cổng **VNPAY** và thanh toán tiền mặt khi nhận hàng (**COD**, áp dụng cho đơn có tổng thanh toán đến **20.000.000 đ**). Website hiện **chưa hỗ trợ trả góp**.
+Website https://arecox.online hỗ trợ 2 hình thức thanh toán: thanh toán online **miễn phí** qua cổng **VNPAY** và thanh toán tiền mặt khi nhận hàng (**COD**, áp dụng cho đơn có tổng thanh toán đến **20.000.000 đ**). Website hiện **chưa hỗ trợ trả góp**.
 
 Giá sản phẩm trên website **đã bao gồm VAT 10%**. Phí giao hàng **30.000 đ**/đơn, **miễn phí** cho đơn hàng từ **500.000 đ**.
 
-Dưới đây là các bước hướng dẫn đặt hàng và thanh toán trực tuyến trên website AuraTech:
+Dưới đây là các bước hướng dẫn đặt hàng và thanh toán trực tuyến trên website ArecoX:
 
 ---
 
@@ -56,7 +56,7 @@ Sau đó, nhấn **"Tiếp tục"**.
 
 ## Bước 5: Chọn hình thức thanh toán
 
-AuraTech cho phép khách hàng chọn một trong hai hình thức:
+ArecoX cho phép khách hàng chọn một trong hai hình thức:
 
 - Thanh toán online qua **VNPAY**
 - **Thanh toán khi nhận hàng (COD)** — chỉ áp dụng cho đơn có tổng thanh toán đến **20.000.000 đ**; đơn lớn hơn vui lòng thanh toán qua VNPAY
@@ -67,19 +67,19 @@ Tick vào hình thức thanh toán bạn muốn chọn và nhấn **"TIẾP TỤ
 
 ## Xử lý đơn hàng
 
-Đơn hàng sẽ được bộ phận xử lý đơn hàng online tiếp nhận. **Trong vòng 15 phút**, AuraTech sẽ xác nhận đơn hàng.
+Đơn hàng sẽ được bộ phận xử lý đơn hàng online tiếp nhận. **Trong vòng 15 phút**, ArecoX sẽ xác nhận đơn hàng.
 
-> **Lưu ý:** Các đơn hàng đặt từ 21h tối đến 9h sáng hôm sau, AuraTech sẽ liên hệ trước 12h trưa cùng ngày.
+> **Lưu ý:** Các đơn hàng đặt từ 21h tối đến 9h sáng hôm sau, ArecoX sẽ liên hệ trước 12h trưa cùng ngày.
 
 ---
 
 ## Thông tin thêm
 
 - Xem thêm thông tin về giao hàng
-- Quý khách có thể huỷ đơn trong mục Lịch sử đơn hàng khi đơn chưa được giao cho đơn vị vận chuyển: https://auratechvn.online/profile?tab=account. Voucher đã dùng được hoàn lại nếu còn hạn.
+- Quý khách có thể huỷ đơn trong mục Lịch sử đơn hàng khi đơn chưa được giao cho đơn vị vận chuyển: https://arecox.online/profile?tab=account. Voucher đã dùng được hoàn lại nếu còn hạn.
 
 ---
 
 Khi cần được hỗ trợ, vui lòng liên hệ tổng đài: **0389.468.847**
 
-**Cảm ơn Quý khách hàng đã lựa chọn AuraTech!**
+**Cảm ơn Quý khách hàng đã lựa chọn ArecoX!**

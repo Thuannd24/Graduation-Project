@@ -1,6 +1,6 @@
 # Chatbot Service (AI)
 
-Microservice Python (FastAPI) đóng vai trò chatbot RAG "Aura" của AuraTech: phân loại ý định, tra cứu chính sách (Policy RAG bằng FAISS), tra cứu đơn hàng/điểm thưởng/voucher/bảo hành (chỉ đọc, gọi thẳng các service BE), và sinh câu trả lời bằng DeepSeek (có fallback mock nếu chưa có API key).
+Microservice Python (FastAPI) đóng vai trò chatbot RAG "Aura" của ArecoX: phân loại ý định, tra cứu chính sách (Policy RAG bằng FAISS), tra cứu đơn hàng/điểm thưởng/voucher/bảo hành (chỉ đọc, gọi thẳng các service BE), và sinh câu trả lời bằng DeepSeek (có fallback mock nếu chưa có API key).
 
 ### Cấu trúc thư mục `app/services/`
 

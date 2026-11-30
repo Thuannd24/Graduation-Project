@@ -1,16 +1,16 @@
 # Chính Sách Bảo Hành Chính Hãng
 
 > **Danh mục:** Bảo hành & Sửa chữa
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
 
 ## 1. Bảo hành chính hãng là gì?
 
-Bảo hành chính hãng là chính sách bảo hành **miễn phí** do nhà sản xuất cung cấp, có hiệu lực kể từ ngày mua hàng. AuraTech là đại lý uỷ quyền chính thức của các hãng, đảm bảo 100% sản phẩm được bảo hành đúng chính sách hãng.
+Bảo hành chính hãng là chính sách bảo hành **miễn phí** do nhà sản xuất cung cấp, có hiệu lực kể từ ngày mua hàng. ArecoX là đại lý uỷ quyền chính thức của các hãng, đảm bảo 100% sản phẩm được bảo hành đúng chính sách hãng.
 
-> **Phân biệt với bảo hành mở rộng:** Bảo hành chính hãng là miễn phí và có sẵn cho mọi sản phẩm. Bảo hành mở rộng là dịch vụ có phí của AuraTech, giúp kéo dài thêm thời gian và mở rộng phạm vi bảo hành.
+> **Phân biệt với bảo hành mở rộng:** Bảo hành chính hãng là miễn phí và có sẵn cho mọi sản phẩm. Bảo hành mở rộng là dịch vụ có phí của ArecoX, giúp kéo dài thêm thời gian và mở rộng phạm vi bảo hành.
 
 ---
 
@@ -63,7 +63,7 @@ Sản phẩm được bảo hành chính hãng khi đáp ứng đủ các điề
 
 - ✅ Còn trong thời hạn bảo hành
 - ✅ Có tem bảo hành / serial number còn nguyên vẹn, không bị xoá hoặc tẩy xoá
-- ✅ Có hoá đơn mua hàng tại AuraTech (hoặc phiếu bảo hành điện tử)
+- ✅ Có hoá đơn mua hàng tại ArecoX (hoặc phiếu bảo hành điện tử)
 - ✅ Lỗi do nhà sản xuất (không phải do người dùng gây ra)
 
 ---
@@ -85,14 +85,14 @@ Sản phẩm được bảo hành chính hãng khi đáp ứng đủ các điề
 
 - Liên hệ tổng đài **0389.468.847** (8:00–22:00 hằng ngày) hoặc chat với CSKH trên website, cung cấp mã đơn hàng và mô tả lỗi. Website hiện chỉ hỗ trợ **xem hạn bảo hành**, chưa hỗ trợ tạo yêu cầu bảo hành trực tuyến.
 
-- Sao lưu toàn bộ dữ liệu cá nhân trên thiết bị *(AuraTech không chịu trách nhiệm về mất dữ liệu trong quá trình bảo hành)*
+- Sao lưu toàn bộ dữ liệu cá nhân trên thiết bị *(ArecoX không chịu trách nhiệm về mất dữ liệu trong quá trình bảo hành)*
 - Đăng xuất tài khoản iCloud / Google trên thiết bị (bắt buộc với iPhone/iPad/MacBook)
 - Tắt Find My iPhone / Find My Device
 - Mang theo hoá đơn mua hàng và hộp sản phẩm (nếu có)
 
 ### Bước 2: Tiếp nhận bảo hành
 
-- CSKH hướng dẫn gửi máy về AuraTech hoặc mang đến **trung tâm bảo hành ủy quyền của hãng**
+- CSKH hướng dẫn gửi máy về ArecoX hoặc mang đến **trung tâm bảo hành ủy quyền của hãng**
 - Kỹ thuật viên kiểm tra tình trạng máy và xác nhận lỗi
 - Lập **phiếu tiếp nhận bảo hành** ghi rõ tình trạng máy, lỗi cần xử lý, thời gian dự kiến
 - Khách hàng ký xác nhận phiếu tiếp nhận
@@ -114,7 +114,7 @@ Sản phẩm được bảo hành chính hãng khi đáp ứng đủ các điề
 
 ## 6. Bảo hành trong thời gian chờ sửa
 
-Trong trường hợp thời gian bảo hành kéo dài (trên 7 ngày), AuraTech hỗ trợ:
+Trong trường hợp thời gian bảo hành kéo dài (trên 7 ngày), ArecoX hỗ trợ:
 - **Điện thoại cho mượn** trong thời gian chờ (tùy tình huống, liên hệ CSKH để được hỗ trợ)
 - Thông báo tiến độ qua **SMS / Email** khi có cập nhật
 
@@ -122,4 +122,4 @@ Trong trường hợp thời gian bảo hành kéo dài (trên 7 ngày), AuraTec
 
 ## 7. Địa điểm gửi bảo hành
 
-Khách hàng gửi bảo hành theo hướng dẫn của CSKH AuraTech (tổng đài **0389.468.847**), hoặc mang trực tiếp đến **trung tâm bảo hành ủy quyền của hãng** kèm hoá đơn/mã đơn hàng.
+Khách hàng gửi bảo hành theo hướng dẫn của CSKH ArecoX (tổng đài **0389.468.847**), hoặc mang trực tiếp đến **trung tâm bảo hành ủy quyền của hãng** kèm hoá đơn/mã đơn hàng.

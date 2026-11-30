@@ -1,12 +1,12 @@
-# Chương trình khách hàng thân thiết và tích lũy điểm thưởng AuraTech
+# Chương trình khách hàng thân thiết và tích lũy điểm thưởng ArecoX
 
 > **Danh mục:** Chương trình khách hàng
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
 
-Chào mừng bạn đến với chương trình Khách hàng thân thiết của AuraTech. Chương trình được thiết kế nhằm mang lại những đặc quyền và ưu đãi dành riêng cho khách hàng mua sắm trên website AuraTech.
+Chào mừng bạn đến với chương trình Khách hàng thân thiết của ArecoX. Chương trình được thiết kế nhằm mang lại những đặc quyền và ưu đãi dành riêng cho khách hàng mua sắm trên website ArecoX.
 
 ## 1. Phân hạng thành viên và tiêu chí thăng hạng
 
@@ -19,11 +19,11 @@ Hạng thành viên của khách hàng được thăng cấp tự động dựa 
 
 ## 2. Quy chế tặng điểm thưởng
 
-Điểm thưởng **không được cộng tự động** cho mọi đơn hàng. Điểm được tặng qua các **chương trình khuyến mãi** do AuraTech tổ chức, ví dụ: tặng điểm theo giá trị đơn hàng thành công trong thời gian chương trình (mức tham khảo: 10.000 đ = 1 điểm, có thể nhân hệ số theo hạng thành viên). Điều kiện, mức điểm và thời gian áp dụng được công bố cụ thể theo từng chương trình.
+Điểm thưởng **không được cộng tự động** cho mọi đơn hàng. Điểm được tặng qua các **chương trình khuyến mãi** do ArecoX tổ chức, ví dụ: tặng điểm theo giá trị đơn hàng thành công trong thời gian chương trình (mức tham khảo: 10.000 đ = 1 điểm, có thể nhân hệ số theo hạng thành viên). Điều kiện, mức điểm và thời gian áp dụng được công bố cụ thể theo từng chương trình.
 
 ## 3. Quy đổi và sử dụng điểm thưởng
 
-Khách hàng có thể sử dụng điểm tích lũy để quy đổi thành tiền giảm giá trực tiếp cho các đơn hàng mua sắm tiếp theo tại AuraTech:
+Khách hàng có thể sử dụng điểm tích lũy để quy đổi thành tiền giảm giá trực tiếp cho các đơn hàng mua sắm tiếp theo tại ArecoX:
 
 * **Tỷ lệ quy đổi điểm:** **1 điểm thưởng = 1.000 VNĐ**.
 * **Quy định sử dụng:**

@@ -1,4 +1,4 @@
-# Hướng dẫn Deploy Production — AuraTech trên AWS EC2
+# Hướng dẫn Deploy Production — ArecoX trên AWS EC2
 
 Ghi lại toàn bộ các bước đã làm để deploy hệ thống lên production. Dùng để làm lại từ đầu (server mới) hoặc tham khảo khi cần sửa/mở rộng.
 
@@ -15,10 +15,10 @@ Quét lại toàn bộ source code phát hiện các giá trị fallback mặc �
 ## 0. Tài khoản & hạ tầng đã dùng
 
 - **AWS**: tài khoản mới qua GitHub Student Pack, $200 credit (hết hạn ~9/9/2026 — cứng bất kể dùng ít hay nhiều).
-- **EC2 instance**: `auratech-prod`, loại `m7i-flex.large` (2 vCPU / 8GB RAM), Ubuntu 24.04 LTS, region `us-east-1` (N. Virginia — lưu ý: KHÔNG phải Singapore như dự tính ban đầu, do lúc launch chọn nhầm region, độ trễ với user VN sẽ cao hơn — cân nhắc đổi region nếu launch lại từ đầu).
+- **EC2 instance**: `arecox-prod`, loại `m7i-flex.large` (2 vCPU / 8GB RAM), Ubuntu 24.04 LTS, region `us-east-1` (N. Virginia — lưu ý: KHÔNG phải Singapore như dự tính ban đầu, do lúc launch chọn nhầm region, độ trễ với user VN sẽ cao hơn — cân nhắc đổi region nếu launch lại từ đầu).
 - **Storage**: 50GB gp3.
 - **Key pair**: tên `aura` (file `.pem` đã tải về máy công ty lúc launch — cần cho SSH client thật; không bắt buộc nếu chỉ dùng EC2 Instance Connect qua browser).
-- **Domain**: `auratechvn.online` (mua ở Tenten/Mắt Bão, ~35,000đ/năm). DNS: 3 bản ghi A (`@`, `auth`, `cdn`) đều trỏ về IP EC2.
+- **Domain**: `arecox.online` (mua ở Tenten/Mắt Bão, ~35,000đ/năm). DNS: 3 bản ghi A (`@`, `auth`, `cdn`) đều trỏ về IP EC2.
 - **IP hiện tại**: `<EC2_PUBLIC_IP>` (xem trên AWS Console; ⚠️ IP này KHÔNG cố định — nếu instance bị stop/start lại, IP sẽ đổi trừ khi gắn Elastic IP. Nếu IP đổi, phải cập nhật lại 3 bản ghi A trên Tenten).
 
 ## 1. Launch EC2 instance
@@ -72,8 +72,8 @@ mvn -version
 ## 3. Clone code
 
 ```bash
-git clone https://github.com/Thuannd24/Graduation-Project.git auratech
-cd auratech
+git clone https://github.com/Thuannd24/Graduation-Project.git arecox
+cd arecox
 ```
 
 ## 4. Đăng ký domain + trỏ DNS
@@ -108,7 +108,7 @@ Không bắt buộc để chạy được, nhưng nên làm vì server nhỏ kh�
 ## 5. Tạo file `.env` cho BE (production)
 
 ```bash
-cd ~/auratech/BE
+cd ~/arecox/BE
 cp .env.example .env
 
 export NEW_DB_PASSWORD=$(openssl rand -base64 24)
@@ -118,7 +118,7 @@ export NEW_SHIPPING_WEBHOOK_SECRET=$(openssl rand -base64 32)
 export NEW_KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -base64 16)
 export NEW_KEYCLOAK_CLIENT_SECRET=$(openssl rand -base64 24)
 export NEW_CAMUNDA_ADMIN_PASSWORD=$(openssl rand -base64 16)
-export DOMAIN="auratechvn.online"   # đổi theo domain thật của bạn
+export DOMAIN="arecox.online"   # đổi theo domain thật của bạn
 echo "Keycloak admin password (LƯU LẠI): $NEW_KEYCLOAK_ADMIN_PASSWORD"
 
 sed -i \
@@ -158,10 +158,10 @@ Cần điền tay thêm (đang để placeholder, không bắt buộc để ch�
 ## 6. Tạo `.env` cho FE + build
 
 ```bash
-cd ~/auratech/FE
+cd ~/arecox/FE
 cat > .env << EOF
-VITE_API_URL=https://auratechvn.online/api/v1
-VITE_KEYCLOAK_URL=https://auth.auratechvn.online
+VITE_API_URL=https://arecox.online/api/v1
+VITE_KEYCLOAK_URL=https://auth.arecox.online
 VITE_KEYCLOAK_REALM=ecommerce-realm
 VITE_KEYCLOAK_CLIENT_ID=ecommerce-frontend
 EOF
@@ -176,7 +176,7 @@ npm run build
 MariaDB trong `docker-compose.yml` gốc khởi tạo với root password cứng là `root` (biến `MARIADB_ROOT_PASSWORD=root`), khác với `DB_PASSWORD` mới rotate ở bước 5 — cần đồng bộ lại (chỉ cần làm 1 lần, lúc volume MariaDB còn mới/trống):
 
 ```bash
-cd ~/auratech/BE
+cd ~/arecox/BE
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d mariadb
 # đợi ~15-20s cho MariaDB khởi động xong
 
@@ -198,7 +198,7 @@ docker exec -it local-mariadb mariadb -uroot -p"$DB_PASS" -e "SHOW DATABASES;"
 Dockerfile của các service Java **không tự build Maven** — chỉ COPY jar có sẵn từ `<service>/target/`. Phải build trước:
 
 ```bash
-cd ~/auratech/BE
+cd ~/arecox/BE
 mvn clean package -DskipTests
 ```
 
@@ -209,7 +209,7 @@ mvn clean package -DskipTests
 ## 9. Chạy toàn bộ stack production
 
 ```bash
-cd ~/auratech/BE
+cd ~/arecox/BE
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build \
   eureka-server api-gateway user-service product-service order-service \
   inventory-service payment-service notification-service promotion-service \
@@ -232,10 +232,10 @@ Cố ý **không** chạy `kafka-ui`, `redis-insight`, `kibana` (tool dev-only, 
 
 - [ ] `docker compose ps` — tất cả container ở trạng thái `Up`/`healthy`.
 - [ ] `docker stats --no-stream` — kiểm tra cột `MEM USAGE / LIMIT` không có container nào sát trần `mem_limit` đã đặt.
-- [ ] `curl -I https://auratechvn.online` → kỳ vọng `HTTP/2 200`.
-- [ ] `curl -I https://auth.auratechvn.online` → kỳ vọng `HTTP/2 302` với header `location: .../admin/` (Keycloak redirect trang gốc sang admin console — đây là bình thường, không phải lỗi).
-- [ ] Truy cập `https://auratechvn.online` trên trình duyệt — FE load được, ổ khóa HTTPS hợp lệ (không cảnh báo "Not secure").
-- [ ] Truy cập `https://auth.auratechvn.online/admin` — vào được trang đăng nhập Keycloak Admin Console, login bằng `admin` + mật khẩu đã lưu (`KEYCLOAK_ADMIN_PASSWORD` trong `.env`).
+- [ ] `curl -I https://arecox.online` → kỳ vọng `HTTP/2 200`.
+- [ ] `curl -I https://auth.arecox.online` → kỳ vọng `HTTP/2 302` với header `location: .../admin/` (Keycloak redirect trang gốc sang admin console — đây là bình thường, không phải lỗi).
+- [ ] Truy cập `https://arecox.online` trên trình duyệt — FE load được, ổ khóa HTTPS hợp lệ (không cảnh báo "Not secure").
+- [ ] Truy cập `https://auth.arecox.online/admin` — vào được trang đăng nhập Keycloak Admin Console, login bằng `admin` + mật khẩu đã lưu (`KEYCLOAK_ADMIN_PASSWORD` trong `.env`).
 - [ ] Đăng ký 1 user test qua UI thật, xong chạy `docker compose -f docker-compose.yml -f docker-compose.prod.yml restart keycloak`, kiểm tra user đó **không bị mất** (xác nhận fix `IGNORE_EXISTING` hoạt động). ⚠️ Sau khi restart bất kỳ service backend nào thủ công, nhớ restart luôn `caddy` (`docker compose ... restart caddy`) — nếu không Caddy có thể giữ kết nối tới IP nội bộ cũ và trả về lỗi 502.
 - [ ] Kiểm tra các port cũ (3308, 27017, 6379, 9200, 8090, 5540, 5601, 9001, 8761, 8085, 8089, 8082, 8094, 8084, 8086, 8087, 8088, 8095) **không** truy cập được từ bên ngoài.
 
@@ -248,18 +248,18 @@ Cố ý **không** chạy `kafka-ui`, `redis-insight`, `kibana` (tool dev-only, 
 
 Dùng công cụ có sẵn ở `tools/catalog-import/` (đã có 19 file JSON scrape sẵn trong `manifests/`, ảnh đã trỏ Cloudflare R2 — không phụ thuộc site nguồn).
 
-1. Lấy `ADMIN_TOKEN`: đăng nhập tài khoản admin tại `https://auratechvn.online` (user admin có sẵn từ Keycloak realm import) → F12 → Application → Local Storage → copy giá trị `access_token`.
+1. Lấy `ADMIN_TOKEN`: đăng nhập tài khoản admin tại `https://arecox.online` (user admin có sẵn từ Keycloak realm import) → F12 → Application → Local Storage → copy giá trị `access_token`.
    > Token hết hạn sau 15 phút — nếu `npm run setup` báo lỗi 401 giữa chừng, lấy token mới dán lại, chạy lại (an toàn, dữ liệu cũ được update chứ không tạo trùng).
 
 2. Chạy trên server (đã có Node 20 từ bước 2) hoặc máy nhà (chỉ cần trỏ đúng `API_BASE_URL`):
    ```bash
-   cd ~/auratech/tools/catalog-import
+   cd ~/arecox/tools/catalog-import
    npm install
    cp .env.example .env
    ```
    Sửa `.env`:
    ```env
-   API_BASE_URL=https://auratechvn.online/api/v1
+   API_BASE_URL=https://arecox.online/api/v1
    ADMIN_TOKEN=<token vừa lấy>
    ```
    (Chưa cần điền phần `R2_*` — chỉ cần khi chạy `mirror-images.mjs`/`backup-manifests.mjs`/`clean-broken-products.mjs`, không cần cho `setup`/`seed-inventory` cơ bản.)
@@ -281,7 +281,7 @@ git push
 
 Trên server (sửa 1 service):
 ```bash
-cd ~/auratech
+cd ~/arecox
 git pull
 cd BE
 mvn clean package -DskipTests -pl <tên-service> -am   # chỉ build service đã sửa
@@ -290,7 +290,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build <t
 
 Nếu sửa **nhiều service cùng lúc** — liệt kê tên cách nhau bằng dấu **phẩy** cho Maven (`-pl`), dấu **cách** cho Docker Compose:
 ```bash
-cd ~/auratech
+cd ~/arecox
 git pull
 cd BE
 mvn clean package -DskipTests -pl product-service,order-service,inventory-service -am
@@ -300,7 +300,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build pr
 
 Nếu sửa FE:
 ```bash
-cd ~/auratech/FE
+cd ~/arecox/FE
 git pull   # nếu chưa pull ở BE
 npm run build
 docker compose -f ../BE/docker-compose.yml -f ../BE/docker-compose.prod.yml restart caddy

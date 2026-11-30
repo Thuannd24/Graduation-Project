@@ -411,7 +411,7 @@ export default function CheckoutPage() {
           </div>
           <div>
             <h1 className="text-2xl font-black text-slate-850 dark:text-slate-100 uppercase tracking-tight">ĐẶT HÀNG THÀNH CÔNG!</h1>
-            <p className="text-sm text-slate-500 mt-2">Cảm ơn bạn đã lựa chọn AuraTech. Đơn hàng của bạn đang được xử lý.</p>
+            <p className="text-sm text-slate-500 mt-2">Cảm ơn bạn đã lựa chọn ArecoX. Đơn hàng của bạn đang được xử lý.</p>
           </div>
 
           {/* Details list */}

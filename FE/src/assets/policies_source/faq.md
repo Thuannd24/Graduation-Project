@@ -1,7 +1,7 @@
-# Câu Hỏi Thường Gặp (FAQ) — AuraTech
+# Câu Hỏi Thường Gặp (FAQ) — ArecoX
 
 > **Danh mục:** FAQ & Hỗ trợ khách hàng
-> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ AuraTech
+> **Đơn vị vận hành:** Hệ thống bán lẻ công nghệ ArecoX
 > **Ngày cập nhật:** 2026-10-19
 
 ---
@@ -9,7 +9,7 @@
 ## 🛒 Mua hàng & Đặt hàng
 
 **Q: Tôi có thể mua hàng theo những cách nào?**
-A: AuraTech bán hàng trực tuyến: đặt hàng qua website — thêm vào giỏ hàng → chọn địa chỉ → thanh toán → chờ giao hàng. Bạn cũng có thể gọi tổng đài **0389.468.847** để được tư vấn.
+A: ArecoX bán hàng trực tuyến: đặt hàng qua website — thêm vào giỏ hàng → chọn địa chỉ → thanh toán → chờ giao hàng. Bạn cũng có thể gọi tổng đài **0389.468.847** để được tư vấn.
 
 **Q: Tôi đặt hàng xong có thể thay đổi địa chỉ giao hàng không?**
 A: Được, nhưng chỉ khi đơn hàng còn ở trạng thái **PENDING** hoặc **CONFIRMED**. Sau khi đơn đã chuyển sang **SHIPPED** (đang vận chuyển) thì không thể thay đổi nữa. Vui lòng liên hệ tổng đài **0389.468.847** để được hỗ trợ.
@@ -27,12 +27,12 @@ A: Nếu bạn đã **đăng nhập**, giỏ hàng được lưu trên server v�
 
 ## 💳 Thanh toán
 
-**Q: AuraTech hỗ trợ những hình thức thanh toán nào?**
+**Q: ArecoX hỗ trợ những hình thức thanh toán nào?**
 A: Hiện tại có 2 hình thức:
 - **COD (tiền mặt khi nhận hàng):** Trả tiền cho shipper khi nhận hàng. Chỉ áp dụng cho đơn có tổng thanh toán **đến 20.000.000 đ**; đơn lớn hơn phải thanh toán online qua VNPAY.
 - **VNPAY:** Thanh toán online qua thẻ ATM, thẻ quốc tế và các hình thức được VNPAY hỗ trợ.
 
-**Q: AuraTech có hỗ trợ trả góp không?**
+**Q: ArecoX có hỗ trợ trả góp không?**
 A: Hiện tại website **chưa hỗ trợ trả góp** (kể cả trả góp 0% qua thẻ tín dụng hay công ty tài chính). Bạn có thể thanh toán toàn bộ qua VNPAY hoặc COD (đơn đến 20.000.000 đ).
 
 **Q: Thuế VAT bao nhiêu? Giá hiển thị đã bao gồm VAT chưa?**
@@ -64,10 +64,10 @@ A: Phụ thuộc vào khu vực:
 A: Khi đơn hàng chuyển sang trạng thái **SHIPPED**, bạn sẽ nhận được **mã vận đơn (tracking code)** qua email. Dùng mã này để tra cứu trên trang của đơn vị vận chuyển. Ngoài ra, bạn có thể xem trạng thái trong mục **Lịch sử đơn hàng**.
 
 **Q: Tôi có thể yêu cầu giao hàng nhanh / hỏa tốc không?**
-A: Hiện tại AuraTech chưa hỗ trợ giao hàng hỏa tốc qua website.
+A: Hiện tại ArecoX chưa hỗ trợ giao hàng hỏa tốc qua website.
 
 **Q: Giao hàng thất bại (không có người nhận) thì sao?**
-A: Đơn vị vận chuyển sẽ thử giao lại tối đa **2 lần**. Nếu vẫn không giao được, đơn hàng sẽ được hoàn về kho và bạn cần liên hệ AuraTech để xử lý.
+A: Đơn vị vận chuyển sẽ thử giao lại tối đa **2 lần**. Nếu vẫn không giao được, đơn hàng sẽ được hoàn về kho và bạn cần liên hệ ArecoX để xử lý.
 
 ---
 
@@ -98,24 +98,24 @@ A: Website hiện **chưa có chức năng gửi yêu cầu đổi trả trực 
 A: Sản phẩm đủ điều kiện đổi trả khi:
 - Còn trong thời hạn đổi trả (thông thường **7–30 ngày** tùy sản phẩm).
 - Còn nguyên hộp, phụ kiện, chưa qua sử dụng (với lỗi không phải do nhà sản xuất).
-- Có hoá đơn mua hàng của AuraTech.
+- Có hoá đơn mua hàng của ArecoX.
 - Sản phẩm bị lỗi kỹ thuật từ nhà sản xuất.
 
 **Q: Tôi muốn đổi size / màu khác thì làm thế nào?**
 A: Liên hệ tổng đài **0389.468.847** hoặc chat với CSKH trong vòng **7 ngày** kể từ ngày nhận hàng. Sản phẩm phải còn nguyên vẹn, chưa sử dụng.
 
 **Q: Hàng giao bị sai / thiếu thì phải làm gì?**
-A: Liên hệ ngay tổng đài **0389.468.847** trong vòng **48 giờ** kể từ khi nhận hàng, kèm ảnh chụp sản phẩm và hộp. AuraTech sẽ xử lý đổi hàng miễn phí.
+A: Liên hệ ngay tổng đài **0389.468.847** trong vòng **48 giờ** kể từ khi nhận hàng, kèm ảnh chụp sản phẩm và hộp. ArecoX sẽ xử lý đổi hàng miễn phí.
 
 ---
 
 ## 🛡️ Bảo hành
 
-**Q: Sản phẩm mua tại AuraTech có bảo hành không?**
-A: Có. Tất cả sản phẩm đều được bảo hành theo chính sách của nhà sản xuất (thường **12 tháng** cho điện thoại, laptop). Ngoài ra, AuraTech cung cấp gói **bảo hành mở rộng** có phí để kéo dài thêm 1–2 năm.
+**Q: Sản phẩm mua tại ArecoX có bảo hành không?**
+A: Có. Tất cả sản phẩm đều được bảo hành theo chính sách của nhà sản xuất (thường **12 tháng** cho điện thoại, laptop). Ngoài ra, ArecoX cung cấp gói **bảo hành mở rộng** có phí để kéo dài thêm 1–2 năm.
 
 **Q: Bảo hành mở rộng khác gì bảo hành chính hãng?**
-A: Bảo hành chính hãng là miễn phí, do hãng sản xuất thực hiện, có giới hạn điều kiện. Bảo hành mở rộng của AuraTech có phí, bổ sung thêm phạm vi bảo hành và thời gian, thường bao gồm cả một số trường hợp hư hỏng do sử dụng.
+A: Bảo hành chính hãng là miễn phí, do hãng sản xuất thực hiện, có giới hạn điều kiện. Bảo hành mở rộng của ArecoX có phí, bổ sung thêm phạm vi bảo hành và thời gian, thường bao gồm cả một số trường hợp hư hỏng do sử dụng.
 
 **Q: Tôi muốn gửi sản phẩm đi bảo hành thì làm thế nào?**
 A: Website hiện chỉ hỗ trợ **xem hạn bảo hành** trong mục Bảo hành của tài khoản, chưa hỗ trợ tạo yêu cầu bảo hành trực tuyến. Vui lòng liên hệ tổng đài **0389.468.847** hoặc chat với CSKH để được hướng dẫn gửi sản phẩm bảo hành (mang theo hoá đơn/mã đơn hàng).
@@ -125,7 +125,7 @@ A: Website hiện chỉ hỗ trợ **xem hạn bảo hành** trong mục Bảo h
 ## ⭐ Tài khoản & Điểm thưởng
 
 **Q: Tôi tích điểm thưởng như thế nào?**
-A: Điểm thưởng **không tự động cộng** khi mua hàng. Điểm được tặng qua các **chương trình khuyến mãi** của AuraTech (ví dụ: tặng điểm theo giá trị đơn hàng thành công trong thời gian chương trình). Điều kiện và mức điểm cụ thể được công bố theo từng chương trình.
+A: Điểm thưởng **không tự động cộng** khi mua hàng. Điểm được tặng qua các **chương trình khuyến mãi** của ArecoX (ví dụ: tặng điểm theo giá trị đơn hàng thành công trong thời gian chương trình). Điều kiện và mức điểm cụ thể được công bố theo từng chương trình.
 
 **Q: Điểm thưởng dùng được để làm gì?**
 A: Đổi trực tiếp thành tiền giảm giá: **1 điểm = 1.000 đ**. Có thể dùng khi thanh toán đơn hàng.
@@ -150,4 +150,4 @@ A: Tại trang đăng nhập, nhấn **"Quên mật khẩu"** → nhập email h
 A: Có, nếu bạn đã **đăng nhập** vào tài khoản, chatbot có thể tra cứu trạng thái đơn hàng, xem điểm thưởng, và voucher của bạn theo thời gian thực.
 
 **Q: Tôi cần hỗ trợ khẩn cấp, liên hệ thế nào?**
-A: Gọi tổng đài **0389.468.847** (miễn phí, 8:00–22:00 hàng ngày) hoặc nhắn tin qua fanpage Facebook AuraTech.
+A: Gọi tổng đài **0389.468.847** (miễn phí, 8:00–22:00 hàng ngày) hoặc nhắn tin qua fanpage Facebook ArecoX.

@@ -44,7 +44,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $ScriptDir
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  AuraTech - Catalog & Inventory Database Reset to Baseline" -ForegroundColor Cyan
+Write-Host "  ArecoX - Catalog & Inventory Database Reset to Baseline" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Truncate MariaDB ecommerce_product_db

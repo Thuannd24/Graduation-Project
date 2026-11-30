@@ -12,7 +12,7 @@ SYSTEM_PROMPT_FILE = os.path.join(BASE_DIR, "data", "system-prompt.md")
 FENCE_RE = re.compile(r"## System Prompt \(Tiếng Việt\)\s*```\s*(.*?)```", re.DOTALL)
 
 FALLBACK_PROMPT = (
-    "Bạn là trợ lý AI của AuraTech. Chỉ trả lời dựa trên thông tin được cung cấp trong "
+    "Bạn là trợ lý AI của ArecoX. Chỉ trả lời dựa trên thông tin được cung cấp trong "
     "context. Nếu không có thông tin, hãy nói bạn chưa biết thay vì đoán."
 )
 

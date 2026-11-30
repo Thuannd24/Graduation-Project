@@ -68,7 +68,7 @@ public class SendEmailDelegate implements JavaDelegate {
                 .email(email)
                 .orderId(orderId)
                 .eventType("Action_Send_Email")
-                .subject("Thông báo khuyến mãi từ Auratech!")
+                .subject("Thông báo khuyến mãi từ ArecoX!")
                 .templateVariables(templateVariables);
 
         if (!templateId.isBlank()) {

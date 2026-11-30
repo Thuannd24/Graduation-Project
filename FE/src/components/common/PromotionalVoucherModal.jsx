@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { voucherApi } from "../../services/voucherApi";
 
@@ -98,10 +99,10 @@ export default function PromotionalVoucherModal() {
       ? "/banners/voucher_fixed_popup.jpg"
       : "/banners/voucher_freeship_popup.jpg";
 
-  return (
-    // Background mờ tối vừa phải, không dùng backdrop-blur để màn hình sau luôn sắc nét
+  return createPortal(
+    // Render qua Portal lên document.body với z-[999] để nền tối phủ đều 100% cả Header và Chatbot.
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in"
+      className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-black/60"
       onClick={handleClose}
     >
       {/* Container chính của Popup */}
@@ -185,6 +186,7 @@ export default function PromotionalVoucherModal() {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

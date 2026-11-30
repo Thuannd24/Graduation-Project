@@ -1,4 +1,4 @@
-# Chatbot AI — "Aura", trợ lý tư vấn AuraTech
+# Chatbot AI — "Aura", trợ lý tư vấn ArecoX
 
 > Tài liệu mô tả **đúng hệ thống đang chạy thật** trong `AI/chatbot-service` (không phải bản thiết kế ban đầu). Mọi số liệu, tên model, ngưỡng cấu hình trong file này đều lấy trực tiếp từ code — nếu code đổi mà quên cập nhật file này thì coi như file này sai, không phải ngược lại.
 >
@@ -64,15 +64,15 @@ Không dùng model phân loại riêng (PhoBERT) như thiết kế ban đầu �
 | `price_inquiry` | Hỏi giá 1 sản phẩm cụ thể | Có |
 | `order_tracking` | Tra trạng thái đơn hàng cụ thể | **Không** |
 | `order_action` | Muốn huỷ đơn / hỏi điểm-voucher-bảo hành **của chính mình** | **Không** |
-| `policy_faq` | Hỏi chính sách/quy định chung — nhãn **mặc định** cho mọi câu hỏi về AuraTech không khớp nhãn khác | Có |
+| `policy_faq` | Hỏi chính sách/quy định chung — nhãn **mặc định** cho mọi câu hỏi về ArecoX không khớp nhãn khác | Có |
 | `complaint` | Than phiền, khiếu nại | Có (rồi gắn `intent: "escalate"` khi trả về FE) |
-| `off_topic` | Hoàn toàn không liên quan AuraTech — nhãn **hiếm gặp nhất** | **Không** |
+| `off_topic` | Hoàn toàn không liên quan ArecoX — nhãn **hiếm gặp nhất** | **Không** |
 | `general_chat` | Chào hỏi, cảm ơn, hỏi bot là ai | Có |
 
 Điểm quan trọng trong prompt (`NLU_SYSTEM_PROMPT`):
 - **Có đọc 2 tin nhắn gần nhất** để suy luận câu trả lời cộc lốc (ví dụ khách gõ "#1" ngay sau khi Aura hỏi "cho biết mã đơn hàng" — nếu không có ngữ cảnh này, NLU sẽ hiểu sai thành `general_chat`).
 - Phân biệt rõ "muốn huỷ đơn thật" (`order_action`) với "hỏi về hậu quả huỷ đơn" như hoàn tiền/voucher (`policy_faq`) — dù cả 2 đều có chữ "huỷ".
-- Ưu tiên `policy_faq` hơn `off_topic` khi phân vân — tránh từ chối oan các câu hỏi AuraTech không điển hình (quên mật khẩu, tìm cửa hàng, nhân viên báo sai giá...).
+- Ưu tiên `policy_faq` hơn `off_topic` khi phân vân — tránh từ chối oan các câu hỏi ArecoX không điển hình (quên mật khẩu, tìm cửa hàng, nhân viên báo sai giá...).
 
 **Fallback khi LLM lỗi/hết credit**: [heuristics.py](../../AI/chatbot-service/app/services/nlu/heuristics.py) — thuần từ khoá tiếng Việt, chỉ chạy khi lệnh gọi DeepSeek thất bại (thường do hết credit hoặc lỗi mạng, xảy ra không thường xuyên). Độ chính xác thấp hơn LLM nhiều, chỉ để hệ thống không "chết đứng" khi DeepSeek gặp sự cố.
 

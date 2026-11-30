@@ -1,4 +1,4 @@
-# Tài liệu tham khảo — Đồ án AuraTech (BE + AI Chatbot)
+# Tài liệu tham khảo — Đồ án ArecoX (BE + AI Chatbot)
 
 > Cột khớp với sheet "Tài_liệu_tham_khảo" trên Google Drive — copy thẳng từng dòng vào Google Sheet. `URL PDF tiếng việt`: các bài đều chưa có bản dịch tiếng Việt chính thức nên để "Không có".
 > Tất cả đều tra qua web search thật (có DOI/arXiv ID kiểm chứng được), không suy đoán từ trí nhớ — nên tự mở lại link trước khi nộp, phòng trường hợp nguồn đổi URL.
