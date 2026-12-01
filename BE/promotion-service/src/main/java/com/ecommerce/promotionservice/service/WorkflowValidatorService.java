@@ -169,9 +169,9 @@ public class WorkflowValidatorService {
             if (TRIGGER_TYPES.contains(type)) {
                 validateTrigger(node, inDeg, outDeg, props, errors);
             } else if (CONDITION_TYPES.contains(type)) {
-                validateCondition(node, inDeg, outs, props, edges, errors);
+                validateCondition(node, inDeg, outs, props, nodes, edges, errors);
             } else if (ACTION_TYPES.contains(type)) {
-                validateAction(node, inDeg, outDeg, props, nodes, errors);
+                validateAction(node, inDeg, outDeg, props, nodes, outEdges, nodeMap, errors);
             } else if (END_TYPE.equals(type)) {
                 validateEnd(node, inDeg, outDeg, errors);
             }
@@ -220,6 +220,7 @@ public class WorkflowValidatorService {
     private void validateCondition(WorkflowNodeDto node, long inDeg,
                                     List<WorkflowEdgeDto> outs,
                                     Map<String, Object> props,
+                                    List<WorkflowNodeDto> allNodes,
                                     List<WorkflowEdgeDto> allEdges,
                                     List<ValidationErrorDto> errors) {
         if (inDeg < 1) {
@@ -244,6 +245,28 @@ public class WorkflowValidatorService {
         } else if (defaultCount > 1) {
             errors.add(err(node.getId(), "invalid_connectivity", "isDefault",
                     String.format("Node Condition \"%s\": chỉ được có ĐÚNG 1 nhánh Else (isDefault=true), hiện có %d nhánh.", node.getName(), defaultCount)));
+        }
+
+        // Trigger ↔ Condition compatibility: order-specific and churn-specific conditions require
+        // the corresponding event trigger so their runtime variables exist.
+        String triggerType = resolveTriggerType(allNodes);
+        if (("Condition_ContainsCategory".equals(node.getType()) || "Condition_ContainsProduct".equals(node.getType()))
+                && triggerType != null && !"Trigger_Event_OrderSuccess".equals(triggerType)) {
+            errors.add(err(node.getId(), "invalid_data", "type",
+                    String.format("Node \"%s\": điều kiện theo danh mục/sản phẩm đơn hàng chỉ dùng được với trigger \"Đơn hàng thành công\".",
+                            node.getName())));
+        }
+        if ("Condition_ChurnRiskTier".equals(node.getType())
+                && triggerType != null && !"Trigger_Event_ChurnRisk".equals(triggerType)) {
+            errors.add(err(node.getId(), "invalid_data", "type",
+                    String.format("Node \"%s\": điều kiện mức độ rủi ro rời bỏ chỉ dùng được với trigger \"Nguy cơ rời bỏ (AI)\".",
+                            node.getName())));
+        }
+        if ("Condition_Location".equals(node.getType())
+                && "Trigger_Event_NewUser".equals(triggerType)) {
+            errors.add(err(node.getId(), "invalid_data", "type",
+                    String.format("Node \"%s\": điều kiện Lọc tỉnh/thành không dùng được với trigger \"Đăng ký mới\" vì tài khoản mới chưa có địa chỉ.",
+                            node.getName())));
         }
 
         // Node-level properties validation. Only daysLookback is required here - rank/amount/
@@ -345,6 +368,8 @@ public class WorkflowValidatorService {
     private void validateAction(WorkflowNodeDto node, long inDeg, long outDeg,
                                  Map<String, Object> props,
                                  List<WorkflowNodeDto> allNodes,
+                                 Map<String, List<WorkflowEdgeDto>> outEdges,
+                                 Map<String, WorkflowNodeDto> nodeMap,
                                  List<ValidationErrorDto> errors) {
         if (inDeg < 1) {
             errors.add(err(node.getId(), "invalid_connectivity", "in_degree",
@@ -395,9 +420,10 @@ public class WorkflowValidatorService {
                                         node.getName(), templateId)));
                     }
                     if ("promotion_voucher_template".equals(templateId)
-                            && !hasVoucherAction(allNodes)) {
+                            && (!hasVoucherAction(allNodes)
+                                || hasPathFromTriggerWithoutVoucher(node.getId(), allNodes, outEdges, nodeMap))) {
                         errors.add(err(node.getId(), "invalid_data", "templateId",
-                                String.format("Node \"%s\": mẫu voucher cần có node Tặng Voucher trong workflow.", node.getName())));
+                                String.format("Node \"%s\": mẫu voucher cần có node Tặng Voucher chạy trước trên mọi nhánh dẫn tới bước gửi email.", node.getName())));
                     }
                 }
                 break;
@@ -708,6 +734,37 @@ public class WorkflowValidatorService {
         return nodes.stream()
                 .map(WorkflowNodeDto::getType)
                 .anyMatch(type -> type != null && VOUCHER_ACTION_TYPES.contains(type));
+    }
+
+    private boolean hasPathFromTriggerWithoutVoucher(String targetNodeId,
+                                                     List<WorkflowNodeDto> nodes,
+                                                     Map<String, List<WorkflowEdgeDto>> outEdges,
+                                                     Map<String, WorkflowNodeDto> nodeMap) {
+        Set<String> visited = new HashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        for (WorkflowNodeDto n : nodes) {
+            if (TRIGGER_TYPES.contains(n.getType())) {
+                visited.add(n.getId());
+                queue.add(n.getId());
+            }
+        }
+        while (!queue.isEmpty()) {
+            String currId = queue.poll();
+            if (currId.equals(targetNodeId)) {
+                return true;
+            }
+            WorkflowNodeDto curr = nodeMap.get(currId);
+            if (curr != null && VOUCHER_ACTION_TYPES.contains(curr.getType())) {
+                continue;
+            }
+            for (WorkflowEdgeDto edge : outEdges.getOrDefault(currId, List.of())) {
+                String nextId = edge.getTo();
+                if (nextId != null && visited.add(nextId)) {
+                    queue.add(nextId);
+                }
+            }
+        }
+        return false;
     }
 
     private String resolveTriggerType(List<WorkflowNodeDto> nodes) {

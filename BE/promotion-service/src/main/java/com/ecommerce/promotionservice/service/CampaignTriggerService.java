@@ -172,6 +172,9 @@ public class CampaignTriggerService {
         triggerResolver.findTotalSpendingDaysLookback(campaign.getWorkflowJson())
                 .ifPresent(daysLookback -> variableEnricher.enrichTotalSpending(variables, daysLookback));
 
+        // Ensure all Condition_* JUEL identifiers exist so branches evaluate safely to false/Else.
+        variableEnricher.applyConditionDefaults(variables);
+
         // Carry this campaign's category/product restriction (if it uses a
         // Condition_ContainsCategory / Condition_ContainsProduct node) into the process
         // variables so the voucher-issuance delegates can stamp it onto any voucher they issue -

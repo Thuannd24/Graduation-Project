@@ -18,13 +18,20 @@ const ITEM_STYLE = { padding: "6px 8px", fontSize: 11, cursor: "pointer" };
 
 export default function ProductSearchSelect({ value, onChange, searchProducts, placeholder }) {
   const [query, setQuery] = useState("");
+  const [selectedLabel, setSelectedLabel] = useState("");
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!value) {
+      setSelectedLabel("");
+    }
+  }, [value]);
+
+  useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (!open || q.length < 2) {
       setResults([]);
       return;
     }
@@ -41,20 +48,30 @@ export default function ProductSearchSelect({ value, onChange, searchProducts, p
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, searchProducts]);
+  }, [open, query, searchProducts]);
+
+  const displayValue = selectedLabel || (value ? `#${value}` : "");
 
   return (
     <div style={WRAP_STYLE}>
       <input
         type="text"
-        value={open ? query : (value || "")}
-        placeholder={placeholder || "Tìm sản phẩm (≥2 ký tự)…"}
+        value={open ? query : displayValue}
+        placeholder={open ? (displayValue || placeholder || "Tìm sản phẩm (≥2 ký tự)…") : (placeholder || "Tìm sản phẩm (≥2 ký tự)…")}
         onChange={e => {
-          setQuery(e.target.value);
-          onChange(e.target.value);
+          const next = e.target.value;
+          setQuery(next);
+          const trimmed = next.trim();
+          if (trimmed === "") {
+            setSelectedLabel("");
+            onChange("");
+          } else if (/^\d+$/.test(trimmed)) {
+            setSelectedLabel("");
+            onChange(trimmed);
+          }
         }}
         onFocus={() => {
-          setQuery(value || "");
+          setQuery(value ? String(value) : "");
           setOpen(true);
         }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -67,9 +84,11 @@ export default function ProductSearchSelect({ value, onChange, searchProducts, p
               key={p.id}
               style={ITEM_STYLE}
               onMouseDown={() => {
-                onChange(String(p.id));
-                setQuery(p.name || String(p.id));
+                const idStr = String(p.id);
+                setSelectedLabel(p.name ? `${p.name} (#${idStr})` : `#${idStr}`);
+                setQuery("");
                 setOpen(false);
+                onChange(idStr);
               }}
             >
               <strong>{p.name}</strong>

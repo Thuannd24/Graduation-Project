@@ -3,9 +3,11 @@ package com.ecommerce.userservice.service.impl;
 import com.ecommerce.userservice.client.KeycloakAdminClient;
 import com.ecommerce.userservice.dto.request.*;
 import com.ecommerce.userservice.dto.response.*;
+import com.ecommerce.userservice.entity.Address;
 import com.ecommerce.userservice.entity.User;
 import com.ecommerce.userservice.exception.KeycloakSyncException;
 import com.ecommerce.userservice.exception.ResourceNotFoundException;
+import com.ecommerce.userservice.repository.AddressRepository;
 import com.ecommerce.userservice.repository.UserRepository;
 import com.ecommerce.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +26,7 @@ import java.util.stream.Collectors;
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
+    private final AddressRepository addressRepository;
     private final KeycloakAdminClient keycloakAdminClient;
     private final com.ecommerce.userservice.service.StorageService storageService;
     private final com.ecommerce.userservice.event.producer.UserEventProducer userEventProducer;
@@ -224,14 +227,7 @@ public class UserServiceImpl implements UserService {
     public InternalUserProfileResponse getInternalProfileByKeycloakId(String keycloakUserId) {
         User user = userRepository.findByKeycloakUserId(keycloakUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "keycloakUserId", keycloakUserId));
-        return InternalUserProfileResponse.builder()
-                .id(user.getId())
-                .keycloakUserId(user.getKeycloakUserId())
-                .email(user.getEmail())
-                .phoneNumber(user.getPhoneNumber())
-                .customerTier(user.getCustomerTier())
-                .loyaltyPoints(user.getLoyaltyPoints() != null ? user.getLoyaltyPoints() : 0)
-                .build();
+        return toInternalProfileResponse(user);
     }
 
     @Override
@@ -239,6 +235,10 @@ public class UserServiceImpl implements UserService {
     public InternalUserProfileResponse getInternalProfileById(Long userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        return toInternalProfileResponse(user);
+    }
+
+    private InternalUserProfileResponse toInternalProfileResponse(User user) {
         return InternalUserProfileResponse.builder()
                 .id(user.getId())
                 .keycloakUserId(user.getKeycloakUserId())
@@ -246,7 +246,26 @@ public class UserServiceImpl implements UserService {
                 .phoneNumber(user.getPhoneNumber())
                 .customerTier(user.getCustomerTier())
                 .loyaltyPoints(user.getLoyaltyPoints() != null ? user.getLoyaltyPoints() : 0)
+                .defaultProvince(resolveDefaultProvince(user.getId()))
                 .build();
+    }
+
+    private String resolveDefaultProvince(Long userId) {
+        if (addressRepository == null || userId == null) {
+            return null;
+        }
+        List<Address> addresses = addressRepository.findByUserId(userId);
+        if (addresses == null || addresses.isEmpty()) {
+            return null;
+        }
+        return addresses.stream()
+                .filter(a -> Boolean.TRUE.equals(a.getIsDefault()))
+                .findFirst()
+                .or(() -> addresses.stream().max(Comparator.comparing(
+                        a -> a.getUpdatedAt() != null ? a.getUpdatedAt() : a.getCreatedAt(),
+                        Comparator.nullsFirst(Comparator.naturalOrder()))))
+                .map(Address::getProvince)
+                .orElse(null);
     }
 
     @Override

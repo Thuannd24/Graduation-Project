@@ -87,8 +87,10 @@ export default function PropertyPanel({
                 <option value="Trigger_Event_NewUser">Đăng ký mới</option>
                 <option value="Trigger_Event_OrderSuccess">Mua hàng thành công</option>
                 <option value="Trigger_Event_ReviewProduct">Đánh giá sản phẩm</option>
-                <option value="Trigger_Timer_Schedule">Hẹn giờ định kỳ</option>
                 <option value="Trigger_Event_ChurnRisk">Nguy cơ rời bỏ (AI)</option>
+                {selectedNode.type === "Trigger_Timer_Schedule" && (
+                  <option value="Trigger_Timer_Schedule" disabled>Hẹn giờ định kỳ (Không hỗ trợ)</option>
+                )}
               </select>
             </div>
           )}

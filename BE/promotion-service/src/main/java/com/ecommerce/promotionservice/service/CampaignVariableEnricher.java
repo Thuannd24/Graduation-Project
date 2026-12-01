@@ -3,6 +3,7 @@ package com.ecommerce.promotionservice.service;
 import com.ecommerce.promotionservice.client.OrderClient;
 import com.ecommerce.promotionservice.client.ProductClient;
 import com.ecommerce.promotionservice.client.UserClient;
+import com.ecommerce.promotionservice.service.support.ProductCategoryHelper;
 import com.ecommerce.promotionservice.service.support.ProvinceNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +83,9 @@ public class CampaignVariableEnricher {
                 if (data.get("phoneNumber") != null && !variables.containsKey("phone")) {
                     variables.put("phone", data.get("phoneNumber").toString());
                 }
+                if (data.get("defaultProvince") != null && !variables.containsKey("defaultProvince")) {
+                    variables.put("defaultProvince", data.get("defaultProvince").toString());
+                }
             }
         } catch (Exception ex) {
             log.warn("Could not resolve keycloak userId to db id: {}", ex.getMessage());
@@ -113,9 +117,7 @@ public class CampaignVariableEnricher {
      * (not per event) so multiple campaigns with different daysLookback each get the right number.
      */
     public void enrichTotalSpending(Map<String, Object> variables, int daysLookback) {
-        String keycloakUserId = variables.containsKey("keycloakUserId")
-                ? variables.get("keycloakUserId").toString()
-                : (variables.get("userId") != null ? variables.get("userId").toString() : null);
+        String keycloakUserId = resolveKeycloakUserId(variables);
 
         if (keycloakUserId == null || !keycloakUserId.contains("-")) {
             log.warn("Cannot fetch total spending: keycloakUserId is missing or invalid: {}", keycloakUserId);
@@ -134,16 +136,53 @@ public class CampaignVariableEnricher {
         }
     }
 
-    // resolveUserDbId only backfills email/phone when the incoming userId is a Keycloak UUID
-    // (it calls getProfileByKeycloakId). Triggers that carry the internal numeric user id instead
-    // (e.g. Trigger_Event_OrderSuccess via order-events, whose payload uses the DB id) skip that
-    // branch entirely, so email/phone are left blank and SendEmailDelegate ends up asking
-    // notification-service to mail a fabricated "<id>@ecommerce.com" address that always bounces.
-    // Backfill by internal id here whenever either field is still missing.
+    private String resolveKeycloakUserId(Map<String, Object> variables) {
+        Object kcObj = variables.get("keycloakUserId");
+        if (kcObj != null && kcObj.toString().contains("-")) {
+            return kcObj.toString();
+        }
+        Object uidObj = variables.get("userId");
+        if (uidObj != null && uidObj.toString().contains("-")) {
+            variables.put("keycloakUserId", uidObj.toString());
+            return uidObj.toString();
+        }
+        Long userDbId = variables.containsKey("userDbId")
+                ? toLong(variables.get("userDbId"))
+                : toLong(uidObj);
+        if (userDbId != null) {
+            enrichContactInfo(userDbId, variables);
+            Object resolved = variables.get("keycloakUserId");
+            if (resolved != null && resolved.toString().contains("-")) {
+                return resolved.toString();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Stamps safe defaults for all Condition_* JUEL variables before starting Camunda so that
+     * missing upstream data or transient service failures evaluate branches to false (Else)
+     * instead of crashing the process with PropertyNotFoundException.
+     */
+    public void applyConditionDefaults(Map<String, Object> variables) {
+        variables.putIfAbsent("memberRank", "");
+        variables.putIfAbsent("totalSpending", BigDecimal.ZERO);
+        variables.putIfAbsent("churnProbability", 0.0d);
+        variables.putIfAbsent("orderCategoryIds", new java.util.ArrayList<Long>());
+        variables.putIfAbsent("orderProductIds", new java.util.ArrayList<Long>());
+        variables.putIfAbsent("targetProvinceKey", "");
+    }
+
+    // resolveUserDbId only backfills email/phone/keycloakUserId when the incoming userId is a
+    // Keycloak UUID (it calls getProfileByKeycloakId). Triggers that carry the internal numeric
+    // user id instead (e.g. order-events, user-risk-events) skip that branch, so backfill by
+    // internal id here whenever any of email, phone, or keycloakUserId is missing.
     private void enrichContactInfo(Long userDbId, Map<String, Object> variables) {
         boolean needsEmail = isBlank(variables.get("email"));
         boolean needsPhone = isBlank(variables.get("phone"));
-        if (!needsEmail && !needsPhone) {
+        boolean needsKeycloakId = isBlank(variables.get("keycloakUserId"));
+        boolean needsProvince = variables.get("orderId") == null && isBlank(variables.get("defaultProvince"));
+        if (!needsEmail && !needsPhone && !needsKeycloakId && !needsProvince) {
             return;
         }
         try {
@@ -157,6 +196,12 @@ public class CampaignVariableEnricher {
             }
             if (needsPhone && data.get("phoneNumber") != null) {
                 variables.put("phone", data.get("phoneNumber").toString());
+            }
+            if (needsKeycloakId && data.get("keycloakUserId") != null) {
+                variables.put("keycloakUserId", data.get("keycloakUserId").toString());
+            }
+            if (data.get("defaultProvince") != null && isBlank(variables.get("defaultProvince"))) {
+                variables.put("defaultProvince", data.get("defaultProvince").toString());
             }
         } catch (Exception ex) {
             log.warn("Could not fetch contact info for userDbId {}: {}", userDbId, ex.getMessage());
@@ -206,11 +251,7 @@ public class CampaignVariableEnricher {
                     Map<String, Object> productsRes = productClient.getBulkProducts(productIds);
                     List<Map<String, Object>> products = extractDataList(productsRes);
                     if (products != null && !products.isEmpty()) {
-                        List<Long> categoryIds = products.stream()
-                                .map(p -> toLong(p.get("categoryId")))
-                                .filter(id -> id != null)
-                                .distinct()
-                                .collect(Collectors.toList());
+                        List<Long> categoryIds = ProductCategoryHelper.extractCategoryIds(products);
                         variables.put("orderCategoryIds", categoryIds);
                         if (!categoryIds.isEmpty()) {
                             variables.put("containsCategory", categoryIds.get(0).toString());
@@ -239,16 +280,20 @@ public class CampaignVariableEnricher {
             return;
         }
         Object shipping = variables.get("shippingAddress");
-        if (shipping == null) {
+        if (shipping != null && !shipping.toString().isBlank()) {
+            String addr = shipping.toString();
+            if (addr.contains("Hanoi") || addr.contains("Hà Nội") || addr.contains("HN")) {
+                variables.put("targetProvince", "Hanoi");
+            } else if (addr.contains("Ho Chi Minh") || addr.contains("Hồ Chí Minh") || addr.contains("HCM")) {
+                variables.put("targetProvince", "Ho Chi Minh");
+            } else if (addr.contains("Da Nang") || addr.contains("Đà Nẵng") || addr.contains("DN")) {
+                variables.put("targetProvince", "Da Nang");
+            }
             return;
         }
-        String addr = shipping.toString();
-        if (addr.contains("Hanoi") || addr.contains("Hà Nội") || addr.contains("HN")) {
-            variables.put("targetProvince", "Hanoi");
-        } else if (addr.contains("Ho Chi Minh") || addr.contains("Hồ Chí Minh") || addr.contains("HCM")) {
-            variables.put("targetProvince", "Ho Chi Minh");
-        } else if (addr.contains("Da Nang") || addr.contains("Đà Nẵng") || addr.contains("DN")) {
-            variables.put("targetProvince", "Da Nang");
+        Object defaultProvince = variables.get("defaultProvince");
+        if (defaultProvince != null && !defaultProvince.toString().isBlank()) {
+            variables.put("targetProvince", defaultProvince.toString());
         }
     }
 
@@ -268,6 +313,9 @@ public class CampaignVariableEnricher {
         }
         if (key.isEmpty() && variables.get("shippingAddress") != null) {
             key = ProvinceNormalizer.fromAddress(variables.get("shippingAddress").toString());
+        }
+        if (key.isEmpty() && variables.get("defaultProvince") != null) {
+            key = ProvinceNormalizer.normalize(variables.get("defaultProvince").toString());
         }
         variables.put("targetProvinceKey", key);
     }

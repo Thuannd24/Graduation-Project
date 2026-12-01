@@ -23,6 +23,19 @@ import CampaignBudgetBar from "./CampaignBudgetBar.jsx";
 
 const EMPTY_DEPLOY_FORM = { name: "", startDate: "", endDate: "" };
 
+function toLocalDateTimeInput(value) {
+  if (!value) return "";
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toLocalDateTimePayload(inputVal) {
+  if (!inputVal) return "";
+  return inputVal.length === 16 ? `${inputVal}:00` : inputVal;
+}
+
 // Orchestrator for the whole campaign builder screen. Owns the "list vs
 // editor" view switch, cross-cutting state (deploy modal, validation,
 // which campaign is being edited) and wires together the three specialised
@@ -149,8 +162,8 @@ export default function CampaignsTab() {
     future.setDate(now.getDate() + 30);
     setDeployForm(prev => ({
       name: prev.name || "",
-      startDate: prev.startDate || now.toISOString().slice(0, 16),
-      endDate:   prev.endDate   || future.toISOString().slice(0, 16)
+      startDate: prev.startDate || toLocalDateTimeInput(now),
+      endDate:   prev.endDate   || toLocalDateTimeInput(future)
     }));
     setShowDeploy(true);
   };
@@ -170,8 +183,8 @@ export default function CampaignsTab() {
       const dto = {
         name: deployForm.name.trim(),
         totalBudget: payload.meta?.totalBudget ?? 0,
-        startDate: new Date(deployForm.startDate).toISOString(),
-        endDate:   new Date(deployForm.endDate).toISOString(),
+        startDate: toLocalDateTimePayload(deployForm.startDate),
+        endDate:   toLocalDateTimePayload(deployForm.endDate),
         active: true,
         workflowJson: JSON.stringify(payload)
       };
@@ -207,9 +220,9 @@ export default function CampaignsTab() {
       setEditingId(camp.id);
       setValidationResult(null);
       setDeployForm({
-        name: camp.name || "",
-        startDate: camp.startDate ? new Date(camp.startDate).toISOString().slice(0, 16) : "",
-        endDate:   camp.endDate   ? new Date(camp.endDate).toISOString().slice(0, 16)   : ""
+        name: detail?.name || camp.name || "",
+        startDate: toLocalDateTimeInput(detail?.startDate ?? camp.startDate),
+        endDate:   toLocalDateTimeInput(detail?.endDate ?? camp.endDate)
       });
       setView("editor");
       showToast("Đã tải chiến dịch để chỉnh sửa", "info");

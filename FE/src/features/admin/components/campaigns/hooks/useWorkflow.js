@@ -152,12 +152,8 @@ export default function useWorkflow(showToast) {
       branchParams = { operator: ">=", amount: 10000000 };
     } else if (t === "Condition_ChurnRiskTier") {
       branchParams = { operator: ">=", threshold: 0.5 };
-    } else if (t === "Condition_Location") {
-      branchParams = { value: "Danang" };
-    } else if (t === "Condition_ContainsCategory") {
-      branchParams = { value: "new_cat" };
-    } else if (t === "Condition_ContainsProduct") {
-      branchParams = { value: "new_prod" };
+    } else if (t === "Condition_Location" || t === "Condition_ContainsCategory" || t === "Condition_ContainsProduct") {
+      branchParams = { value: "" };
     }
 
     setEdges(prev => [...prev, {

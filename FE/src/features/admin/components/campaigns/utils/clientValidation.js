@@ -113,27 +113,16 @@ function validateTrigger(node, inDeg, outDeg, props, errors) {
       }
       break;
     }
-    case "Trigger_Timer_Schedule": {
-      const hasCron = hasText(props.cronExpression);
-      const hasDates = hasText(props.startDate) && hasText(props.endDate);
-      if (!hasCron && !hasDates) {
-        errors.push(err(node.id, "missing_parameter", "cronExpression",
-          `Trigger "${node.name}": cần cronExpression HOẶC cặp startDate + endDate.`));
-      }
-      const startDate = (props.startDate || "").slice(0, 10);
-      const endDate = (props.endDate || "").slice(0, 10);
-      if (startDate && endDate && endDate < startDate) {
-        errors.push(err(node.id, "INVALID_DATE_RANGE", "endDate",
-          `Trigger "${node.name}": ngày kết thúc phải sau ngày bắt đầu.`));
-      }
+    case "Trigger_Timer_Schedule":
+      errors.push(err(node.id, "invalid_data", "type",
+        `Trigger "${node.name}": "Hẹn giờ định kỳ" hiện chưa hỗ trợ chạy tự động theo tập khách hàng — vui lòng chọn một trong 4 sự kiện (Đăng ký mới, Mua hàng thành công, Đánh giá sản phẩm, Nguy cơ rời bỏ).`));
       break;
-    }
     default:
       break;
   }
 }
 
-function validateCondition(node, inDeg, outs, props, errors) {
+function validateCondition(node, inDeg, outs, props, allNodes, errors) {
   if (inDeg < 1) {
     errors.push(err(node.id, "invalid_connectivity", "in_degree",
       `Condition "${node.name}": cần ít nhất 1 kết nối vào.`));
@@ -157,6 +146,22 @@ function validateCondition(node, inDeg, outs, props, errors) {
   if (ifBranches.length === 0) {
     errors.push(err(node.id, "missing_parameter", "if_branch",
       `Condition "${node.name}": cần ít nhất 1 nhánh IF (isDefault = false).`));
+  }
+
+  const triggerType = (allNodes || []).find(n => TRIGGER_TYPES.has(n.type))?.type;
+  if ((node.type === "Condition_ContainsCategory" || node.type === "Condition_ContainsProduct")
+      && triggerType && triggerType !== "Trigger_Event_OrderSuccess") {
+    errors.push(err(node.id, "invalid_data", "type",
+      `Condition "${node.name}": điều kiện theo danh mục/sản phẩm đơn hàng chỉ dùng được với trigger "Mua hàng thành công".`));
+  }
+  if (node.type === "Condition_ChurnRiskTier"
+      && triggerType && triggerType !== "Trigger_Event_ChurnRisk") {
+    errors.push(err(node.id, "invalid_data", "type",
+      `Condition "${node.name}": điều kiện mức độ rủi ro rời bỏ chỉ dùng được với trigger "Nguy cơ rời bỏ (AI)".`));
+  }
+  if (node.type === "Condition_Location" && triggerType === "Trigger_Event_NewUser") {
+    errors.push(err(node.id, "invalid_data", "type",
+      `Condition "${node.name}": điều kiện Lọc tỉnh/thành không dùng được với trigger "Đăng ký mới" vì tài khoản mới chưa có địa chỉ.`));
   }
 
   switch (node.type) {
@@ -267,6 +272,31 @@ function hasVoucherAction(nodes) {
   return (nodes || []).some(n => VOUCHER_ACTION_TYPES.has(n.type));
 }
 
+function hasPathFromTriggerWithoutVoucher(targetNodeId, nodes, outEdges, nodeMap) {
+  const visited = new Set();
+  const queue = [];
+  (nodes || []).forEach(n => {
+    if (TRIGGER_TYPES.has(n.type)) {
+      visited.add(n.id);
+      queue.push(n.id);
+    }
+  });
+  while (queue.length) {
+    const currId = queue.shift();
+    if (currId === targetNodeId) return true;
+    const curr = nodeMap[currId];
+    if (curr && VOUCHER_ACTION_TYPES.has(curr.type)) continue;
+    for (const e of outEdges[currId] || []) {
+      const nextId = e.target || e.to;
+      if (nextId && !visited.has(nextId)) {
+        visited.add(nextId);
+        queue.push(nextId);
+      }
+    }
+  }
+  return false;
+}
+
 // BUG FIX: expireDays feeds Integer.parseInt on the BE (DelegateVariableHelper.getInt), which
 // silently falls back to a default on a decimal value like "7.5" instead of surfacing an error.
 function isPositiveInteger(v) {
@@ -275,7 +305,7 @@ function isPositiveInteger(v) {
   return n > 0 && Number.isInteger(n);
 }
 
-function validateAction(node, inDeg, outDeg, props, allNodes, errors) {
+function validateAction(node, inDeg, outDeg, props, allNodes, outEdges, nodeMap, errors) {
   if (inDeg < 1) {
     errors.push(err(node.id, "invalid_connectivity", "in_degree",
       `Action "${node.name}": chưa được nối vào luồng (in-degree = 0).`));
@@ -341,9 +371,12 @@ function validateAction(node, inDeg, outDeg, props, allNodes, errors) {
           errors.push(err(node.id, "invalid_data", "templateId",
             `Action "${node.name}": templateId "${templateId}" không tồn tại.`));
         }
-        if (templateId === "promotion_voucher_template" && !hasVoucherAction(allNodes)) {
+        if (
+          templateId === "promotion_voucher_template" &&
+          (!hasVoucherAction(allNodes) || hasPathFromTriggerWithoutVoucher(node.id, allNodes, outEdges, nodeMap))
+        ) {
           errors.push(err(node.id, "invalid_data", "templateId",
-            `Action "${node.name}": mẫu voucher cần có node Tặng Voucher trong workflow.`));
+            `Action "${node.name}": mẫu voucher cần có node Tặng Voucher chạy trước trên mọi nhánh dẫn tới bước gửi email.`));
         }
       }
       break;
@@ -497,8 +530,8 @@ export function findClientValidationErrors(nodes, edges, meta = {}) {
     const props = node.properties || {};
 
     if (TRIGGER_TYPES.has(node.type)) validateTrigger(node, inc, outs.length, props, errors);
-    else if (CONDITION_TYPES.has(node.type)) validateCondition(node, inc, outs, props, errors);
-    else if (ACTION_TYPES.has(node.type)) validateAction(node, inc, outs.length, props, nodes, errors);
+    else if (CONDITION_TYPES.has(node.type)) validateCondition(node, inc, outs, props, nodes, errors);
+    else if (ACTION_TYPES.has(node.type)) validateAction(node, inc, outs.length, props, nodes, outEdges, nodeMap, errors);
     else if (node.type === END_TYPE) validateEnd(node, inc, outs.length, errors);
   });
 

@@ -47,6 +47,9 @@ public class ProductDto {
     @NotNull(message = "Danh mục sản phẩm không được để trống")
     private Long categoryId;
 
+    /** ID danh mục trực tiếp kèm các danh mục cha (từ lá lên gốc), dùng cho promotion/voucher. */
+    private List<Long> categoryPathIds;
+
     private Long brandId;
     private String brand;
     private String imageUrl;

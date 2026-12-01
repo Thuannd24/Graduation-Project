@@ -16,4 +16,5 @@ public class InternalUserProfileResponse {
     private String phoneNumber;
     private String customerTier;
     private Integer loyaltyPoints;
+    private String defaultProvince;
 }

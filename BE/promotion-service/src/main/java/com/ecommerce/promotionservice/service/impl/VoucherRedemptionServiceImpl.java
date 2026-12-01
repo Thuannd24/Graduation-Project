@@ -10,6 +10,7 @@ import com.ecommerce.promotionservice.repository.IssuedVoucherRepository;
 import com.ecommerce.promotionservice.service.InternalUserIdResolver;
 import com.ecommerce.promotionservice.service.VoucherMaintenanceService;
 import com.ecommerce.promotionservice.service.VoucherRedemptionService;
+import com.ecommerce.promotionservice.service.support.ProductCategoryHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -234,7 +235,6 @@ public class VoucherRedemptionServiceImpl implements VoucherRedemptionService {
                 .toList();
     }
 
-    @SuppressWarnings("unchecked")
     private List<Long> resolveCategoryIds(List<Long> productIds) {
         try {
             Map<String, Object> response = productClient.getBulkProducts(productIds);
@@ -242,13 +242,7 @@ public class VoucherRedemptionServiceImpl implements VoucherRedemptionService {
             if (!(dataObj instanceof List<?> products)) {
                 return List.of();
             }
-            return products.stream()
-                    .filter(p -> p instanceof Map)
-                    .map(p -> ((Map<String, Object>) p).get("categoryId"))
-                    .filter(java.util.Objects::nonNull)
-                    .map(id -> Long.parseLong(id.toString()))
-                    .distinct()
-                    .toList();
+            return ProductCategoryHelper.extractCategoryIds(products);
         } catch (Exception ex) {
             log.warn("Could not resolve category ids for products {}: {}", productIds, ex.getMessage());
             return List.of();

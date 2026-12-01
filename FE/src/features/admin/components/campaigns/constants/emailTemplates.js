@@ -20,7 +20,7 @@ export const EMAIL_TEMPLATES = [
   {
     code: "vip_membership_promo_template",
     label: "Mời dùng thử gói thành viên VIP",
-    hint: "Biến: customerName, cashbackPercent"
+    hint: "Biến: email, userId, memberRank (nút mở /profile?tab=membership)"
   },
   {
     code: "welcome_template",

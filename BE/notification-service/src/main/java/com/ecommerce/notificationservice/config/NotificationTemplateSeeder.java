@@ -266,7 +266,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
             "Trải nghiệm ArecoX VIP",
             """
                 <p style="margin:0 0 16px;font-size:15px;line-height:1.75;color:#334155;">
-                  Xin chào {{customerName}},
+                  Xin chào bạn,
                 </p>
                 <p style="margin:0 0 20px;font-size:15px;line-height:1.75;color:#334155;">
                   ArecoX vừa gửi tặng bạn gói thành viên <strong>ArecoX VIP</strong> hoàn toàn
@@ -278,7 +278,7 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
                     "Áp dụng cho tất cả danh mục sản phẩm, không chỉ mặt hàng quen thuộc",
                     "⚡", "Ưu tiên xử lý đơn", "Đơn hàng VIP được ưu tiên đóng gói và giao nhanh hơn",
                     "🎁", "Ưu đãi độc quyền", "Nhận voucher và deal riêng dành cho thành viên VIP")
-                + shopeeButton("Kích hoạt VIP ngay", frontendUrl + "/vip")),
+                + shopeeButton("Xem hạng thành viên ngay", frontendUrl + "/profile?tab=membership")),
         "EMAIL");
   }
 

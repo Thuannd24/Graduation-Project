@@ -685,7 +685,31 @@ public class ProductServiceImpl implements ProductService {
     @Override
     public List<ProductDto> getProductsByIds(List<Long> ids) {
         List<Product> products = productRepository.findByIdIn(ids);
-        return convertToDtoList(products);
+        List<ProductDto> dtos = convertToDtoList(products);
+        attachCategoryPathIds(dtos);
+        return dtos;
+    }
+
+    private void attachCategoryPathIds(List<ProductDto> dtos) {
+        if (dtos == null || dtos.isEmpty() || categoryRepository == null) {
+            return;
+        }
+        Map<Long, Category> categoryById = categoryRepository.findAll().stream()
+                .collect(Collectors.toMap(Category::getId, c -> c, (a, b) -> a));
+        for (ProductDto dto : dtos) {
+            if (dto.getCategoryId() == null) {
+                continue;
+            }
+            List<Long> path = new ArrayList<>();
+            Set<Long> visited = new HashSet<>();
+            Long currId = dto.getCategoryId();
+            while (currId != null && visited.add(currId)) {
+                path.add(currId);
+                Category cat = categoryById.get(currId);
+                currId = cat != null ? cat.getParentId() : null;
+            }
+            dto.setCategoryPathIds(path);
+        }
     }
 
     private List<ProductDto> convertToDtoList(List<Product> products) {
