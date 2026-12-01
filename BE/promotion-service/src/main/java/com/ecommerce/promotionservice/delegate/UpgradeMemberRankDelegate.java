@@ -18,6 +18,12 @@ import java.util.Set;
 public class UpgradeMemberRankDelegate implements JavaDelegate {
 
     private static final Set<String> ALLOWED_TIERS = Set.of("SILVER", "GOLD", "VIP");
+    private static final Map<String, Integer> TIER_ORDER = Map.of(
+            "MEMBER", 1,
+            "SILVER", 2,
+            "GOLD", 3,
+            "VIP", 4
+    );
 
     private final UserClient userClient;
     private final CampaignUserContextResolver userContextResolver;
@@ -46,7 +52,15 @@ public class UpgradeMemberRankDelegate implements JavaDelegate {
             return;
         }
 
-        String previousRank = DelegateVariableHelper.getStr(execution, "memberRank");
+        String previousRank = DelegateVariableHelper.getStr(execution, "memberRank").trim().toUpperCase();
+        int currentOrder = TIER_ORDER.getOrDefault(previousRank, 0);
+        int targetOrder = TIER_ORDER.getOrDefault(targetTier, 0);
+        if (currentOrder >= targetOrder) {
+            log.info("[UpgradeMemberRank] User {} already at tier {} (>= target {}), skipping downgrade/no-op.",
+                    userDbId.get(), previousRank, targetTier);
+            execution.setVariable("rankUpgraded", false);
+            return;
+        }
 
         try {
             userClient.updateTier(userDbId.get(), Map.of("tier", targetTier));

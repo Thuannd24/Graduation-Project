@@ -45,8 +45,19 @@ public class SendEmailDelegate implements JavaDelegate {
 
         String userId = getStr(execution, "userId");
         String email = getStr(execution, "email");
-        String templateId = getStr(execution, "templateId");
+        String templateId = getStr(execution, "templateId").trim();
         String rawContent = getStr(execution, "rawContent");
+
+        if ("promotion_voucher_template".equals(templateId)) {
+            Object voucherIssued = execution.getVariable("voucherIssued");
+            String voucherCode = getStr(execution, "voucherCode").trim();
+            if (Boolean.FALSE.equals(voucherIssued) || voucherCode.isBlank()) {
+                log.warn("[SendEmail] Skipping promotion_voucher_template for user {} because no voucher was issued (e.g. budget exhausted).",
+                        userId);
+                execution.setVariable("notificationSent", false);
+                return;
+            }
+        }
 
         Map<String, String> templateVariables = collectTemplateVariables(execution);
 
@@ -68,12 +79,12 @@ public class SendEmailDelegate implements JavaDelegate {
                 .email(email)
                 .orderId(orderId)
                 .eventType("Action_Send_Email")
-                .subject("Thông báo khuyến mãi từ ArecoX!")
                 .templateVariables(templateVariables);
 
         if (!templateId.isBlank()) {
             requestBuilder.templateId(templateId);
         } else {
+            requestBuilder.subject("Thông báo khuyến mãi từ ArecoX!");
             requestBuilder.content(rawContent);
         }
 
