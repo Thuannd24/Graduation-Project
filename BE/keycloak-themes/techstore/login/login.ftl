@@ -33,7 +33,7 @@
                     </li>
                     <li>
                         <span class="promo-icon">🤖</span>
-                        <span class="promo-text"><strong>Trợ lý Aura AI</strong> tìm sản phẩm bằng văn bản hoặc hình ảnh, tư vấn 24/7</span>
+                        <span class="promo-text"><strong>Trợ lý ArecoX AI</strong> tìm sản phẩm bằng văn bản hoặc hình ảnh, tư vấn 24/7</span>
                     </li>
                 </ul>
             </div>

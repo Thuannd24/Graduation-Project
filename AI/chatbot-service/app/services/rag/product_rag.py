@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 
 CONTEXT_BLOCK_RE = re.compile(r"## CONTEXT[^\n]*\n(.*?)(?:\n## |\Z)", re.DOTALL)
 GREETING_MOCK_REPLY = (
-    "Chào bạn! Aura là trợ lý AI của ArecoX. Aura có thể giúp bạn tìm sản phẩm, "
+    "Chào bạn! Tôi là trợ lý AI của ArecoX. Tôi có thể giúp bạn tìm sản phẩm, "
     "tra đơn hàng hoặc giải đáp chính sách. Bạn cần hỗ trợ gì hôm nay? 😊"
 )
 
@@ -25,7 +25,7 @@ SEARCH_STOPWORDS = {
     "tìm", "mua", "kiếm", "bán", "cho", "tôi", "xem", "có", "không", "giúp", "nhé", "ạ",
     "shop", "muốn", "cần", "sản", "phẩm", "hàng", "loại", "về", "tầm", "trung", "giá",
     "rẻ", "cao", "cấp", "khoảng", "một", "chút", "với", "là", "gì", "nào", "hả", "vậy",
-    "để", "được", "dùm", "giùm", "ơi", "bạn", "aura", "hộ", "em", "mình", "thông", "số",
+    "để", "được", "dùm", "giùm", "ơi", "bạn", "arecox", "hộ", "em", "mình", "thông", "số",
     "cấu", "hình", "chi", "tiết", "máy", "này", "kia", "đó", "hỏi", "tư", "vấn", "báo",
     "k", "ko", "kô", "khum", "nha", "ad", "admin", "ad ơi", "cho tôi",
     "màu", "chống", "nước", "còn", "sao", "the", "co", "khong", "the nao", "vay",
@@ -123,7 +123,7 @@ def _mock_reply_from_context(system_prompt: str) -> Optional[str]:
     body = body.replace("**", "").replace("`", "")
     if len(body) > 400:
         body = body[:400].rsplit(" ", 1)[0] + "..."
-    return f"Theo thông tin Aura tra được: {body}"
+    return f"Theo thông tin ArecoX tra được: {body}"
 
 
 # Loại sản phẩm mà TÊN sản phẩm thật sự chứa (dùng để lọc kết quả: search của product-service khớp cả MÔ TẢ,

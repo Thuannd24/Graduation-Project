@@ -4,7 +4,7 @@
         ${msg("registerTitle")}
     <#elseif section = "form">
     <div class="techstore-register-container">
-        <h2 class="form-title">Đăng ký thành viên TECHSTORE</h2>
+        <h2 class="form-title">Đăng ký thành viên ARECOX</h2>
         
         <#if social.providers??>
             <div id="kc-social-providers">
@@ -105,7 +105,7 @@
             </div>
 
             <div class="register-terms">
-                Bằng việc Đăng ký, bạn đã đọc và đồng ý với <a href="#">Điều khoản sử dụng</a> và <a href="#">Chính sách bảo mật của TechStore</a>.
+                Bằng việc Đăng ký, bạn đã đọc và đồng ý với <a href="#">Điều khoản sử dụng</a> và <a href="#">Chính sách bảo mật của ArecoX</a>.
             </div>
 
             <div class="register-actions">

@@ -3,11 +3,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import Icon from "../../../components/common/Icon.jsx";
 import { formatVnd } from "../../../utils/format.js";
 import { formatVoucherExpiry, getVoucherTypeMeta } from "../../../utils/voucherDisplay";
-import { DEFAULT_SHIPPING_FEE, voucherApi } from "../../../services/voucherApi";
+import { calculateShippingFee } from "../../../utils/checkoutConstants";
+import { voucherApi } from "../../../services/voucherApi";
 
-function VoucherTicket({ voucher, selected, savings, loading, disabled, onSelect }) {
+function VoucherTicket({ voucher, selected, savings, loading, disabled, alreadyFreeShip, onSelect }) {
   const meta = getVoucherTypeMeta(voucher.voucherType);
-  const isDisabled = disabled || !voucher.usable;
+  const isDisabled = disabled || !voucher.usable || alreadyFreeShip;
 
   return (
     <motion.button
@@ -45,6 +46,8 @@ function VoucherTicket({ voucher, selected, savings, loading, disabled, onSelect
           <div className="shrink-0 text-right">
             {loading ? (
               <div className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+            ) : alreadyFreeShip ? (
+              <p className="text-[10px] font-bold text-emerald-600">Đã miễn phí ship</p>
             ) : savings > 0 ? (
               <p className={`text-xs font-black ${meta.accent}`}>−{formatVnd(savings)}</p>
             ) : voucher.usable ? (
@@ -64,7 +67,8 @@ function VoucherTicket({ voucher, selected, savings, loading, disabled, onSelect
   );
 }
 
-export default function VoucherPicker({ orderTotal, appliedVoucher, onApplied, onClear }) {
+export default function VoucherPicker({ orderTotal, shippingFee, appliedVoucher, onApplied, onClear }) {
+  const effectiveShippingFee = typeof shippingFee === "number" ? shippingFee : calculateShippingFee(orderTotal);
   const [expanded, setExpanded] = useState(false);
   const [vouchers, setVouchers] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -132,7 +136,7 @@ export default function VoucherPicker({ orderTotal, appliedVoucher, onApplied, o
       const result = await voucherApi.previewVoucher({
         code: normalized,
         orderTotal,
-        shippingFee: DEFAULT_SHIPPING_FEE
+        shippingFee: effectiveShippingFee
       });
       if (result.applied) {
         const productDiscount = Number(result.productDiscountAmount ?? 0);
@@ -323,6 +327,7 @@ export default function VoucherPicker({ orderTotal, appliedVoucher, onApplied, o
                         savings={savingsMap[voucher.code] || (appliedVoucher?.code === voucher.code ? appliedVoucher.discountAmount : 0)}
                         loading={previewingCode === voucher.code}
                         disabled={applying}
+                        alreadyFreeShip={voucher.voucherType === "FREESHIP" && effectiveShippingFee <= 0}
                         onSelect={handleSelectVoucher}
                       />
                     ))}

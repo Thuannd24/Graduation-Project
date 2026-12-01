@@ -14,6 +14,7 @@ services:
       --binlog-format=ROW
       --server-id=1
       --binlog-row-image=FULL
+      --sync-binlog=1
     environment:
       - MARIADB_ROOT_PASSWORD=root
     volumes:
@@ -60,7 +61,7 @@ services:
       - KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:29092
       - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
       - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
-      - KAFKA_LOG_DIRS=/tmp/kraft-combined-logs
+      - KAFKA_LOG_DIRS=/var/lib/kafka/data
       - CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qk
     volumes:
       - kafka_data:/var/lib/kafka/data
@@ -339,7 +340,7 @@ services:
       - KEYCLOAK_ISSUER_URI=http://localhost:8083/realms/ecommerce-realm
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://keycloak:8080/realms/ecommerce-realm/protocol/openid-connect/certs
       - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_PUBLIC_ENDPOINT=http://localhost:9000
+      - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       - MINIO_ACCESS_KEY=minio
       - MINIO_SECRET_KEY=12345678a@
       - MINIO_BUCKET_NAME=product-images
@@ -475,6 +476,8 @@ services:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - MAIL_USERNAME=${MAIL_USERNAME}
       - MAIL_PASSWORD=${MAIL_PASSWORD}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - BRAND_LOGO_URL=${BRAND_LOGO_URL:-}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh
     depends_on:
@@ -518,7 +521,7 @@ services:
       - "8095:8095"   # app nghe 8095 (application.yml); 8088 đã do debezium-connect dùng
     environment:
       - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_PUBLIC_ENDPOINT=http://localhost:9000
+      - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
       - MINIO_ACCESS_KEY=minio
       - MINIO_SECRET_KEY=12345678a@
       - EUREKA_HOST=eureka-server

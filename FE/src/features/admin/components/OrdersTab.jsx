@@ -123,11 +123,57 @@ export default function OrdersTab({
     return sortedOrders.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   }, [sortedOrders, currentPage]);
 
-  // Số lượng đơn hàng
-  const totalOrdersCount = orders.length;
-  const pendingOrdersCount = orders.filter(o => o && PENDING_STATUSES.includes(o.status)).length;
-  const completedOrdersCount = orders.filter(o => o && o.status === "DELIVERED").length;
-  const canceledOrdersCount = orders.filter(o => o && CLOSED_STATUSES.includes(o.status)).length;
+  // Số lượng & tỷ lệ đơn hàng tính từ dữ liệu thật
+  const orderKpis = useMemo(() => {
+    const now = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const recentStart = now - sevenDaysMs;
+    const prevStart = now - 2 * sevenDaysMs;
+
+    const total = orders.length;
+    const pendingList = orders.filter(o => o && PENDING_STATUSES.includes(o.status));
+    const completed = orders.filter(o => o && o.status === "DELIVERED").length;
+    const canceled = orders.filter(o => o && CLOSED_STATUSES.includes(o.status)).length;
+
+    const countInWindow = (list, fromMs, toMs) =>
+      list.filter((o) => {
+        if (!o?.createdAt) return false;
+        const ts = new Date(o.createdAt).getTime();
+        return Number.isFinite(ts) && ts >= fromMs && ts < toMs;
+      }).length;
+
+    const buildTrend = (list) => {
+      const recent = countInWindow(list, recentStart, now + 1);
+      const prev = countInWindow(list, prevStart, recentStart);
+      if (prev > 0) {
+        const pct = Math.round(((recent - prev) / prev) * 100);
+        return {
+          text: `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}%`,
+          positive: pct >= 0
+        };
+      }
+      return {
+        text: `${recent} đơn mới`,
+        positive: true
+      };
+    };
+
+    return {
+      total,
+      pending: pendingList.length,
+      completed,
+      canceled,
+      totalTrend: buildTrend(orders),
+      pendingTrend: buildTrend(pendingList),
+      successRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+      cancelRate: total > 0 ? Math.round((canceled / total) * 100) : 0
+    };
+  }, [orders]);
+
+  const totalOrdersCount = orderKpis.total;
+  const pendingOrdersCount = orderKpis.pending;
+  const completedOrdersCount = orderKpis.completed;
+  const canceledOrdersCount = orderKpis.canceled;
 
   return (
     <div className="space-y-6 animate-fadeIn p-6">
@@ -152,8 +198,8 @@ export default function OrdersTab({
           </div>
           <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-slate-400">
             <span>7 ngày qua</span>
-            <span className="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-lg flex items-center gap-0.5">
-              ▲ 14.4%
+            <span className={`${orderKpis.totalTrend.positive ? "text-emerald-600 bg-emerald-50" : "text-rose-600 bg-rose-50"} px-1.5 py-0.5 rounded-lg flex items-center gap-0.5`}>
+              {orderKpis.totalTrend.text}
             </span>
           </div>
         </div>
@@ -171,8 +217,8 @@ export default function OrdersTab({
           </div>
           <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-slate-400">
             <span>7 ngày qua</span>
-            <span className="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-lg flex items-center gap-0.5">
-              ▲ 20%
+            <span className={`${orderKpis.pendingTrend.positive ? "text-emerald-600 bg-emerald-50" : "text-rose-600 bg-rose-50"} px-1.5 py-0.5 rounded-lg flex items-center gap-0.5`}>
+              {orderKpis.pendingTrend.text}
             </span>
           </div>
         </div>
@@ -191,7 +237,7 @@ export default function OrdersTab({
           <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-slate-400">
             <span>Tỷ lệ thành công</span>
             <span className="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-lg">
-              85%
+              {orderKpis.successRate}%
             </span>
           </div>
         </div>
@@ -210,7 +256,7 @@ export default function OrdersTab({
           <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-slate-400">
             <span>Tỷ lệ hủy</span>
             <span className="text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-lg flex items-center gap-0.5">
-              ▼ 5%
+              {orderKpis.cancelRate}%
             </span>
           </div>
         </div>

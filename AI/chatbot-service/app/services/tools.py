@@ -47,7 +47,7 @@ LOGIN_REQUIRED_MSG = (
     "Để tra cứu thông tin này, bạn vui lòng đăng nhập vào tài khoản ArecoX trước nhé. "
     "👉 Đăng nhập ngay tại trang web hoặc app ArecoX."
 )
-SERVICE_UNAVAILABLE_MSG = f"Aura chưa tra cứu được thông tin này lúc này, bạn vui lòng thử lại sau. {HOTLINE_SUFFIX}"
+SERVICE_UNAVAILABLE_MSG = f"ArecoX chưa tra cứu được thông tin này lúc này, bạn vui lòng thử lại sau. {HOTLINE_SUFFIX}"
 
 ORDER_ID_PATTERNS = [
     re.compile(r"#\s*(\d+)"),
@@ -88,9 +88,9 @@ def get_order_status(order_id: int, user_id: str, user_roles: Optional[str] = No
     try:
         resp = requests.get(url, headers=_headers(user_id, user_roles, authorization), timeout=5)
         if resp.status_code == 404:
-            return _text_only(f"Aura không tìm thấy đơn hàng #{order_id}. Bạn kiểm tra lại mã đơn giúp Aura nhé.")
+            return _text_only(f"ArecoX không tìm thấy đơn hàng #{order_id}. Bạn kiểm tra lại mã đơn giúp hệ thống nhé.")
         if resp.status_code == 403:
-            return _text_only(f"Đơn hàng #{order_id} không thuộc tài khoản của bạn nên Aura không thể hiển thị nhé.")
+            return _text_only(f"Đơn hàng #{order_id} không thuộc tài khoản của bạn nên hệ thống không thể hiển thị nhé.")
         resp.raise_for_status()
         data = resp.json().get("data", {})
 
@@ -155,7 +155,7 @@ def get_warranty_info(order_id: int, user_id: str, user_roles: Optional[str] = N
 
         if not matching:
             return _text_only(
-                f"Aura không tìm thấy thông tin bảo hành cho đơn hàng #{order_id}. {HOTLINE_SUFFIX}"
+                f"ArecoX không tìm thấy thông tin bảo hành cho đơn hàng #{order_id}. {HOTLINE_SUFFIX}"
             )
 
         lines = []
@@ -237,7 +237,7 @@ def get_user_vouchers(user_id: str, user_roles: Optional[str] = None, authorizat
 
 
 CANCEL_ORDER_GUIDE = (
-    "Aura không thể huỷ đơn thay bạn, nhưng bạn có thể tự huỷ rất nhanh:\n"
+    "Hệ thống không thể huỷ đơn thay bạn, nhưng bạn có thể tự huỷ rất nhanh:\n"
     "Vào mục \"Đơn hàng của tôi\" trên web/app ArecoX → chọn đơn cần huỷ → bấm \"Huỷ đơn\"\n"
     "(chỉ áp dụng khi đơn đang chờ xử lý, đang chờ thanh toán hoặc đã được xác nhận, "
     "chưa được giao cho đơn vị vận chuyển).\n"
@@ -296,5 +296,5 @@ def list_recent_orders(user_id: str, user_roles: Optional[str] = None, authoriza
             "firstProductName": first,
             "firstProductImage": items[0].get("productImage") if items else None,
         })
-    lines.append("Bạn muốn xem chi tiết đơn nào, gửi Aura mã đơn (ví dụ #123) nhé.")
+    lines.append("Bạn muốn xem chi tiết đơn nào, gửi mã đơn (ví dụ #123) nhé.")
     return {"message": "\n".join(lines), "card": {"type": "order_list", "orders": card_orders}}

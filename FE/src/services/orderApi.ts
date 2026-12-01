@@ -9,7 +9,15 @@ export const orderApi = {
     return apiClient.get<unknown[]>("/orders", { requireAuth: true });
   },
 
-  previewCheckout(payload: { couponCode?: string; pointsToRedeem?: number }): Promise<{
+  previewCheckout(payload: {
+    couponCode?: string;
+    pointsToRedeem?: number;
+    items?: Array<{
+      productId: number;
+      variantId?: number | null;
+      quantity: number;
+    }>;
+  }): Promise<{
     subtotal: number;
     productDiscount: number;
     shippingDiscount: number;

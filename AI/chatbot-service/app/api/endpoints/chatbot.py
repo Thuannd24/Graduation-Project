@@ -14,22 +14,22 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 OFFTOPIC_MSG = (
-    "Xin lỗi bạn, Aura chỉ có thể hỗ trợ các vấn đề liên quan đến mua sắm và dịch vụ "
-    "của ArecoX thôi nhé. Aura có thể giúp bạn tìm sản phẩm, tra đơn hàng hoặc giải đáp "
+    "Xin lỗi bạn, ArecoX chỉ có thể hỗ trợ các vấn đề liên quan đến mua sắm và dịch vụ "
+    "của cửa hàng thôi nhé. ArecoX có thể giúp bạn tìm sản phẩm, tra đơn hàng hoặc giải đáp "
     "chính sách bảo hành không? 😊"
 )
 POLICY_REJECT_MSG = (
-    "Aura chưa có đủ thông tin để trả lời chính xác câu hỏi này. Bạn vui lòng liên hệ "
+    "ArecoX chưa có đủ thông tin để trả lời chính xác câu hỏi này. Bạn vui lòng liên hệ "
     "tổng đài 0389.468.847 để được tư vấn chi tiết hơn nhé! 😊"
 )
-NO_ORDER_ID_MSG = "Bạn cho Aura biết mã đơn hàng (ví dụ #123) để tra cứu giúp bạn nhé."
+NO_ORDER_ID_MSG = "Bạn cho ArecoX biết mã đơn hàng (ví dụ #123) để tra cứu giúp bạn nhé."
 
 # Intents that should surface to the frontend as "escalate" so AIChatbotWidget triggers
 # its existing handover-to-staff flow (see FE/src/features/chatbot/components/AIChatbotWidget.jsx).
 ESCALATING_INTENTS = {"complaint"}
 
 HANDOFF_NOTE = (
-    "\n\nAura xin lỗi vì chưa giúp được bạn như mong muốn. Aura đang kết nối bạn với nhân viên hỗ trợ "
+    "\n\nArecoX xin lỗi vì chưa giúp được bạn như mong muốn. Hệ thống đang kết nối bạn với nhân viên hỗ trợ "
     "để giải quyết nhanh hơn nhé."
 )
 # Hỏi lại cùng một câu (đã chuẩn hoá) từ lần thứ 3 trở đi (2 lần trước đó trong cửa sổ lịch sử) -> bot
@@ -71,10 +71,10 @@ def _route_order_action(account_topic: str, order_id: Optional[int], user_id: Op
         return tools.get_user_vouchers(user_id, user_roles, authorization)
     if account_topic == "warranty":
         if not order_id:
-            return _text("Bạn cho Aura biết mã đơn hàng (ví dụ #123) để tra bảo hành giúp bạn nhé.")
+            return _text("Bạn cho ArecoX biết mã đơn hàng (ví dụ #123) để tra bảo hành giúp bạn nhé.")
         return tools.get_warranty_info(order_id, user_id, user_roles, authorization)
 
-    return _text("Aura chưa rõ bạn cần tra cứu thông tin gì, bạn có thể nói cụ thể hơn được không?")
+    return _text("ArecoX chưa rõ bạn cần tra cứu thông tin gì, bạn có thể nói cụ thể hơn được không?")
 
 
 def _map_products(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -85,12 +85,19 @@ def _map_products(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     products = []
     for item in items:
+        list_price = item.get("price", 0) or 0
         sale_price = item.get("salePrice")
+        has_discount = (
+            isinstance(sale_price, (int, float))
+            and not isinstance(sale_price, bool)
+            and sale_price > 0
+            and sale_price < list_price
+        )
         products.append({
             "id": item.get("id"),
             "name": item.get("name", ""),
-            "price": sale_price if sale_price is not None else item.get("price", 0),
-            "oldPrice": item.get("price") if sale_price is not None else None,
+            "price": sale_price if has_discount else list_price,
+            "oldPrice": list_price if has_discount else None,
             "image": item.get("imageUrl", ""),
             "brand": item.get("brand", ""),
             "category": item.get("categoryName", ""),

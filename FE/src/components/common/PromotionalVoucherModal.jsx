@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
 import { voucherApi } from "../../services/voucherApi";
 
 // Helper rút gọn số tiền thành chữ hoa đẹp chuẩn poster TMĐT (ví dụ: 50K, 100K, 1TR)
@@ -20,8 +19,6 @@ function formatShortVnd(amount) {
 export default function PromotionalVoucherModal() {
   const [voucher, setVoucher] = useState(null);
   const [visible, setVisible] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const navigate = useNavigate();
 
   useEffect(() => {
     // Mỗi phiên duyệt web chỉ hiện 1 lần nếu người dùng đã đóng popup
@@ -72,19 +69,6 @@ export default function PromotionalVoucherModal() {
     sessionStorage.setItem("seen_promo_voucher_popup", "true");
   };
 
-  // Bấm vào ảnh -> Tự động sao chép mã và dẫn tới giỏ hàng
-  const handleBannerClick = () => {
-    if (voucher?.code) {
-      navigator.clipboard?.writeText(voucher.code);
-      setCopied(true);
-    }
-    setTimeout(() => {
-      setVisible(false);
-      sessionStorage.setItem("seen_promo_voucher_popup", "true");
-      navigate("/cart");
-    }, 700);
-  };
-
   if (!visible || !voucher) {
     return null;
   }
@@ -120,12 +104,8 @@ export default function PromotionalVoucherModal() {
           <span className="text-sm font-black group-hover:rotate-90 transition-transform">✕</span>
         </button>
 
-        {/* KHUNG BANNER DUY NHẤT (CLICK VÀO ĐỂ NHẬN MÃ & MUA SẮM) */}
-        <div
-          onClick={handleBannerClick}
-          className="relative w-full rounded-2xl overflow-hidden shadow-2xl cursor-pointer hover:brightness-105 active:scale-[0.99] transition-all group border border-white/20"
-          title="Bấm vào để lưu mã và mua sắm ngay"
-        >
+        {/* KHUNG BANNER HIỂN THỊ KHUYẾN MÃI */}
+        <div className="relative w-full rounded-2xl overflow-hidden shadow-2xl border border-white/20">
           {/* Ảnh banner */}
           <img
             src={bannerSrc}
@@ -175,13 +155,6 @@ export default function PromotionalVoucherModal() {
               >
                 GIẢM
               </span>
-            </div>
-          )}
-
-          {/* Thông báo nhỏ khi bấm lưu mã */}
-          {copied && (
-            <div className="absolute inset-x-4 bottom-4 bg-emerald-600/95 text-white font-bold text-xs py-2 px-3 rounded-xl shadow-lg text-center backdrop-blur-sm animate-bounce">
-              ✓ Đã sao chép mã {voucher.code}! Đang mở giỏ hàng...
             </div>
           )}
         </div>

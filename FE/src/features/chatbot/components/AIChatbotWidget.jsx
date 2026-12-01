@@ -53,7 +53,7 @@ function AnimatedRobotMascot({ waving = true, size = 56 }) {
         <motion.img
           key={frame}
           src={images[frame]}
-          alt="Aura Robot Mascot"
+          alt="ArecoX Robot Mascot"
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
@@ -245,7 +245,7 @@ export default function AIChatbotWidget() {
   // Bong bóng chào chỉ hiện ngắn và không hiện lại trong phiên nếu khách đã tắt (tránh che nội dung trang).
   const [showPopup, setShowPopup] = useState(() => {
     try {
-      return sessionStorage.getItem("aura_greeting_dismissed") !== "1";
+      return sessionStorage.getItem("arecox_greeting_dismissed") !== "1";
     } catch {
       return true;
     }
@@ -257,10 +257,10 @@ export default function AIChatbotWidget() {
   
   // Persistent guest identifier
   const [guestId] = useState(() => {
-    let id = localStorage.getItem("aura_guest_chat_id");
+    let id = localStorage.getItem("arecox_guest_chat_id");
     if (!id) {
       id = "guest_" + Math.random().toString(36).substr(2, 9) + "_" + Date.now();
-      localStorage.setItem("aura_guest_chat_id", id);
+      localStorage.setItem("arecox_guest_chat_id", id);
     }
     return id;
   });
@@ -281,7 +281,7 @@ export default function AIChatbotWidget() {
         {
           id: "welcome",
           sender: "assistant",
-          text: "Xin chào! Tôi là Aura AI - Trợ lý mua sắm thông minh của bạn. Tôi có thể tư vấn sản phẩm ở mọi ngành hàng, chính sách đổi trả, hoặc tìm sản phẩm theo hình ảnh. Bạn cần tôi hỗ trợ gì hôm nay?",
+          text: "Xin chào! Tôi là ArecoX AI - Trợ lý mua sắm thông minh của bạn. Tôi có thể tư vấn sản phẩm ở mọi ngành hàng, chính sách đổi trả, hoặc tìm sản phẩm theo hình ảnh. Bạn cần tôi hỗ trợ gì hôm nay?",
           timestamp: new Date()
         }
       ]);
@@ -296,7 +296,7 @@ export default function AIChatbotWidget() {
   // Listen to route changes to show login prompt or standard prompt
   useEffect(() => {
     if (location.pathname === "/login") {
-      setPopupText("Đăng nhập nhận ưu đãi Aura Member! 🎁");
+      setPopupText("Đăng nhập nhận ưu đãi ArecoX Member! 🎁");
       setShowPopup(true);
       
       const timer = setTimeout(() => {
@@ -358,15 +358,17 @@ export default function AIChatbotWidget() {
     initChatRoom();
   }, [isOpen, guestId, clientName, clientId]);
 
+  const roomId = dbRoom?.id;
+
   // Establish WebSocket connection when room is ready
   useEffect(() => {
-    if (!dbRoom) return;
+    if (!roomId) return;
 
     const client = createWebSocketClient({
       guestId,
-      roomId: dbRoom.id,
+      roomId,
       onConnect: () => {
-        console.log("WebSocket connected to room: " + dbRoom.id);
+        console.log("WebSocket connected to room: " + roomId);
       },
       onMessageReceived: (payload) => {
         if (payload.senderRole === "STAFF") {
@@ -383,7 +385,7 @@ export default function AIChatbotWidget() {
           sender: payload.senderRole === "SYSTEM" ? "system" : (payload.senderId === clientId ? "user" : "assistant"),
           text: payload.type === "IMAGE" ? "" : payload.content,
           imageUrl: payload.type === "IMAGE" ? payload.content : undefined,
-          timestamp: new Date(payload.createdAt)
+          timestamp: payload.createdAt ? new Date(payload.createdAt) : new Date()
         };
 
         setMessages((prev) => {
@@ -400,7 +402,7 @@ export default function AIChatbotWidget() {
       client.deactivate();
       stompClientRef.current = null;
     };
-  }, [dbRoom, guestId, clientId]);
+  }, [roomId, guestId, clientId]);
 
   const requestStaffHandover = async () => {
     if (!dbRoom || dbRoom.status === "CLOSED") return;
@@ -602,7 +604,7 @@ export default function AIChatbotWidget() {
       {
         id: "welcome_" + Date.now(),
         sender: "assistant",
-        text: "Hội thoại đã được làm mới. Tôi là Aura AI, tôi có thể hỗ trợ gì cho bạn?",
+        text: "Hội thoại đã được làm mới. Tôi là ArecoX AI, tôi có thể hỗ trợ gì cho bạn?",
         timestamp: new Date()
       }
     ]);
@@ -637,7 +639,7 @@ export default function AIChatbotWidget() {
                 e.stopPropagation();
                 setShowPopup(false);
                 try {
-                  sessionStorage.setItem("aura_greeting_dismissed", "1");
+                  sessionStorage.setItem("arecox_greeting_dismissed", "1");
                 } catch {
                   // bỏ qua khi trình duyệt chặn storage
                 }
@@ -670,7 +672,7 @@ export default function AIChatbotWidget() {
                   <img src={robot3} alt="Robot Avatar" className="w-7 h-7 object-contain" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-xs tracking-tight">Aura AI Assistant</h3>
+                  <h3 className="font-extrabold text-xs tracking-tight">ArecoX AI Assistant</h3>
                   <p className="text-[9px] text-white/80 font-medium">
                     {isEscalated ? "Hỗ trợ trực tiếp bởi Nhân Viên" : "Trực tuyến • Phản hồi tức thì"}
                   </p>
@@ -902,7 +904,7 @@ export default function AIChatbotWidget() {
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="w-24 h-24 bg-transparent flex items-center justify-center border-none cursor-pointer hover:scale-105 active:scale-95 transition-all select-none relative group overflow-visible"
-        title="Trợ lý Aura AI"
+        title="Trợ lý ArecoX AI"
       >
         <AnimatedRobotMascot waving={!isOpen} size={96} />
         <span className="absolute top-2.5 right-2.5 w-3.5 h-3.5 bg-emerald-400 border-2 border-white dark:border-slate-950 rounded-full"></span>

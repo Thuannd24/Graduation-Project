@@ -87,8 +87,8 @@ export default function AdminSidebar({ activeTab, setActiveTab, ordersCount, han
         <div className="p-5 flex items-center justify-between border-b border-slate-100 bg-white">
           {!collapsed && (
             <div className="flex items-center select-none font-orbitron text-xl tracking-wider uppercase">
-              <span className="font-black text-slate-800">Aura</span>
-              <span className="font-light text-rose-600 text-base border-l border-slate-300 pl-1.5 ml-1.5 tracking-widest">Tech</span>
+              <span className="font-black text-slate-800">Areco</span>
+              <span className="font-light text-rose-600 text-base border-l border-slate-300 pl-1.5 ml-1.5 tracking-widest">X</span>
             </div>
           )}
           <button

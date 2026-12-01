@@ -145,6 +145,8 @@ services:
     mem_limit: 384m
     restart: always
     environment:
+      - FRONTEND_URL=https://${DOMAIN}
+      - BRAND_LOGO_URL=${BRAND_LOGO_URL:-}
       - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xmx256m -Xms128m
 
   promotion-service:
@@ -164,6 +166,7 @@ services:
     environment:
       - KEYCLOAK_ISSUER_URI=https://auth.${DOMAIN}/realms/ecommerce-realm
       - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://keycloak:8080/realms/ecommerce-realm/protocol/openid-connect/certs
+      - MINIO_PUBLIC_ENDPOINT=https://cdn.${DOMAIN}
       - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8 -Duser.timezone=Asia/Ho_Chi_Minh -Xmx256m -Xms128m
 
   # ===========================================================================

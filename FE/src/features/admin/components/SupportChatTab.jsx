@@ -10,9 +10,23 @@ export default function SupportChatTab() {
   const [selectedSession, setSelectedSession] = useState(null);
   const [replyText, setReplyText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [wsConnected, setWsConnected] = useState(false);
   const messagesEndRef = useRef(null);
   const stompClientRef = useRef(null);
   const imageInputRef = useRef(null);
+  const sessionsRef = useRef([]);
+  sessionsRef.current = sessions;
+
+  const mapMessageToUi = (msg, customerId) => {
+    const isCustomer = customerId ? msg.senderId === customerId : msg.senderRole === "CUSTOMER";
+    return {
+      id: msg.id,
+      sender: msg.senderRole === "SYSTEM" ? "system" : (isCustomer ? "user" : "assistant"),
+      text: msg.type === "IMAGE" ? "" : msg.content,
+      imageUrl: msg.type === "IMAGE" ? msg.content : undefined,
+      timestamp: msg.createdAt
+    };
+  };
 
   const staffId = keycloak.subject || "staff_dev";
   const staffName = keycloak.tokenParsed?.name || "Nhân viên hỗ trợ";
@@ -45,6 +59,7 @@ export default function SupportChatTab() {
     const client = createWebSocketClient({
       onConnect: () => {
         console.log("WebSocket connected for support staff dashboard");
+        setWsConnected(true);
         // Subscribe to general rooms updates to reload rooms list dynamically
         client.subscribe("/topic/rooms.updates", (message) => {
           console.log("Rooms update received on admin panel, reloading list...");
@@ -60,69 +75,50 @@ export default function SupportChatTab() {
     const pollInterval = setInterval(loadRooms, 5000);
 
     return () => {
+      setWsConnected(false);
       client.deactivate();
       stompClientRef.current = null;
       clearInterval(pollInterval);
     };
   }, []);
 
-  // 2. Load selected session message history and subscribe to the specific room WebSocket
+  // 2. Sync selected room metadata when sessions list refreshes (without resetting messages or WS)
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    const matchedRoom = sessions.find((s) => s.id === selectedSessionId);
+    if (!matchedRoom) return;
+    setSelectedSession((prev) =>
+      prev && prev.id === selectedSessionId
+        ? { ...matchedRoom, messages: prev.messages }
+        : prev
+    );
+  }, [sessions, selectedSessionId]);
+
+  // 3. Load selected session message history only when switching rooms
   useEffect(() => {
     if (!selectedSessionId) {
       setSelectedSession(null);
       return;
     }
 
-    const matchedRoom = sessions.find((s) => s.id === selectedSessionId);
-    if (!matchedRoom) return;
+    let cancelled = false;
 
-    // Local subscription to the active chat room channel
-    let stompSubscription = null;
-    
     const loadMessages = async () => {
       try {
         const historyPage = await chatApi.getRoomMessages(selectedSessionId, 0, 100);
+        if (cancelled) return;
+        const matchedRoom = sessionsRef.current.find((s) => s.id === selectedSessionId);
         const historyMsgs = (historyPage.content || [])
-          .map((msg) => ({
-            id: msg.id,
-            sender: msg.senderRole === "SYSTEM" ? "system" : (msg.senderId === matchedRoom.customerId ? "user" : "assistant"),
-            text: msg.type === "IMAGE" ? "" : msg.content,
-            imageUrl: msg.type === "IMAGE" ? msg.content : undefined,
-            timestamp: msg.createdAt
-          }))
+          .map((msg) => mapMessageToUi(msg, matchedRoom?.customerId))
           .reverse();
 
-        setSelectedSession({
-          ...matchedRoom,
-          messages: historyMsgs
+        setSelectedSession((prev) => {
+          const baseRoom = matchedRoom || (prev?.id === selectedSessionId ? prev : { id: selectedSessionId, customerName: "" });
+          return {
+            ...baseRoom,
+            messages: historyMsgs
+          };
         });
-
-        // Setup STOMP subscription for live updates inside this room
-        if (stompClientRef.current && stompClientRef.current.connected) {
-          stompSubscription = stompClientRef.current.subscribe(
-            `/topic/room/${selectedSessionId}`,
-            (message) => {
-              const payload = JSON.parse(message.body);
-              const stompMsg = {
-                id: payload.id,
-                sender: payload.senderRole === "SYSTEM" ? "system" : (payload.senderId === matchedRoom.customerId ? "user" : "assistant"),
-                text: payload.type === "IMAGE" ? "" : payload.content,
-                imageUrl: payload.type === "IMAGE" ? payload.content : undefined,
-                timestamp: payload.createdAt
-              };
-
-              setSelectedSession((prev) => {
-                if (!prev || prev.id !== selectedSessionId) return prev;
-                // Avoid duplicates
-                if (prev.messages.some((m) => m.id === stompMsg.id)) return prev;
-                return {
-                  ...prev,
-                  messages: [...prev.messages, stompMsg]
-                };
-              });
-            }
-          );
-        }
       } catch (err) {
         console.error("Failed to load room messages history", err);
       }
@@ -131,11 +127,39 @@ export default function SupportChatTab() {
     loadMessages();
 
     return () => {
-      if (stompSubscription) {
-        stompSubscription.unsubscribe();
-      }
+      cancelled = true;
     };
-  }, [selectedSessionId, sessions]);
+  }, [selectedSessionId]);
+
+  // 4. Subscribe to the active room WebSocket once connected or when switching rooms
+  useEffect(() => {
+    if (!selectedSessionId || !wsConnected || !stompClientRef.current?.connected) {
+      return;
+    }
+
+    const stompSubscription = stompClientRef.current.subscribe(
+      `/topic/room/${selectedSessionId}`,
+      (message) => {
+        const payload = JSON.parse(message.body);
+        const matchedRoom = sessionsRef.current.find((s) => s.id === selectedSessionId);
+        const stompMsg = mapMessageToUi(payload, matchedRoom?.customerId);
+
+        setSelectedSession((prev) => {
+          if (!prev || prev.id !== selectedSessionId) return prev;
+          // Avoid duplicates
+          if (prev.messages.some((m) => m.id === stompMsg.id)) return prev;
+          return {
+            ...prev,
+            messages: [...prev.messages, stompMsg]
+          };
+        });
+      }
+    );
+
+    return () => {
+      stompSubscription.unsubscribe();
+    };
+  }, [selectedSessionId, wsConnected]);
 
   // Scroll to bottom when messages update
   useEffect(() => {

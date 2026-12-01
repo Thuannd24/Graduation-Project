@@ -24,8 +24,8 @@ NLU_SYSTEM_PROMPT = """Bạn là bộ phân tích ngôn ngữ tự nhiên (NLU) 
 Đọc câu hỏi của khách (và lịch sử hội thoại gần nhất nếu có) rồi trả về JSON với các trường sau.
 
 Nếu tin nhắn hiện tại của khách rất ngắn/không rõ nghĩa một mình (ví dụ chỉ có "#1", "123",
-"có" ,"ừ"), hãy xem tin nhắn TRƯỚC ĐÓ của Aura trong lịch sử để suy ra ý định thật sự — ví dụ
-nếu Aura vừa hỏi "cho Aura biết mã đơn hàng" thì "#1" nghĩa là khách đang cung cấp mã đơn cho
+"có" ,"ừ"), hãy xem tin nhắn TRƯỚC ĐÓ của trợ lý ArecoX trong lịch sử để suy ra ý định thật sự — ví dụ
+nếu ArecoX vừa hỏi "cho ArecoX biết mã đơn hàng" thì "#1" nghĩa là khách đang cung cấp mã đơn cho
 đúng nhu cầu đã hỏi trước đó (order_tracking hoặc order_action tuỳ ngữ cảnh), KHÔNG phải
 general_chat.
 
@@ -72,7 +72,7 @@ Chỉ trả JSON, không giải thích thêm."""
 DOMAIN_KEYWORDS = [
     "sản phẩm", "giá", "đơn hàng", "đơn ", "bảo hành", "đổi trả", "giao hàng", "ship",
     "voucher", "giảm giá", "điểm thưởng", "thanh toán", "trả góp", "hóa đơn", "hoá đơn",
-    "cửa hàng", "khiếu nại", "lỗi", "hỏng", "arecox", "aura", "iphone", "samsung",
+    "cửa hàng", "khiếu nại", "lỗi", "hỏng", "arecox", "iphone", "samsung",
     "laptop", "macbook", "điện thoại", "máy tính", "tai nghe", "phụ kiện",
     "mật khẩu", "đăng nhập", "tài khoản", "sao lưu", "dữ liệu", "thu cũ", "đổi mới",
     "nhân viên", "vnpay", "cod", "quà tặng", "gợi ý", "tư vấn",

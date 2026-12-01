@@ -49,8 +49,9 @@ public class NotificationTemplateSeeder implements ApplicationRunner {
       brandLogoUrl = brandLogoUrlOverride.trim();
       return;
     }
-    // Default to the logo.png located in Frontend assets (resolved through frontendUrl)
-    brandLogoUrl = frontendUrl + "/src/assets/images/logo.png";
+    // Default to FE/public/logo.png (served at /logo.png in both Vite dev and production dist)
+    String baseUrl = frontendUrl != null ? frontendUrl.replaceAll("/+$", "") : "http://localhost:5173";
+    brandLogoUrl = baseUrl + "/logo.png";
     log.info("Brand logo URL for email templates: {}", brandLogoUrl);
   }
 

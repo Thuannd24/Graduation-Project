@@ -249,6 +249,30 @@ export default function CheckoutPage() {
   // Số tiền do server tính là số tiền thật sẽ bị trừ -> ưu tiên hiển thị số này để xem trước và đơn tạo ra luôn khớp
   const [serverPreview, setServerPreview] = useState(null);
   const pointsToRedeem = appliedPoints?.pointsToRedeem || 0;
+  const isFirstIdempotencyRender = useRef(true);
+
+  // Tạo khóa idempotency mới mỗi khi người dùng thay đổi dữ liệu đơn hàng (voucher/điểm/địa chỉ...)
+  // để các lần đặt lại sau khi chỉnh sửa không bị kẹt khóa cũ ở order-service.
+  useEffect(() => {
+    if (isFirstIdempotencyRender.current) {
+      isFirstIdempotencyRender.current = false;
+      return;
+    }
+    idempotencyKeyRef.current = crypto.randomUUID();
+  }, [
+    couponCode,
+    pointsToRedeem,
+    selectedAddressId,
+    isNewAddress,
+    selectedProvinceCode,
+    selectedWardCode,
+    detailAddress,
+    shippingAddress,
+    fullName,
+    phoneNumber,
+    note,
+    directApiItems,
+  ]);
   useEffect(() => {
     if (!activeSubtotal) {
       setServerPreview(null);
@@ -391,6 +415,11 @@ export default function CheckoutPage() {
       showToast("Đặt hàng thành công!");
       if (!isBuyNow) reloadCart?.();
     } catch (err) {
+      // Nếu BE từ chối rõ ràng (4xx trừ 409 DuplicateRequest), tạo key mới để lần bấm đặt lại sau hợp lệ.
+      // Lỗi mạng/timeout hoặc 5xx giữ nguyên key để retry giống hệt không tạo trùng đơn.
+      if (err?.status && err.status >= 400 && err.status < 500 && err.status !== 409) {
+        idempotencyKeyRef.current = crypto.randomUUID();
+      }
       setError(err.message || "Đặt hàng thất bại. Vui lòng thử lại.");
     } finally {
       setSubmitting(false);
