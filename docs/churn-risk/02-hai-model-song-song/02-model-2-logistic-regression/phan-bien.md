@@ -84,3 +84,69 @@ Về mặt toán học và kinh tế, **`churn_probability × monetary` KHÔNG p
 
 - **Mất dữ liệu gần đây:** `CUTOFF_DAYS_AGO = [270, 240, 210, 180, 150]` khiến model mặc định chỉ học từ lát cắt cách hiện tại `5–9` tháng (vì phải chừa `120` ngày tương lai + `30` ngày đệm để quan sát nhãn). Thí nghiệm trên REES46 (`v3`) phải rút xuống `60` ngày vì tập dữ liệu thật chỉ dài ~`151` ngày.
 - **Lệch base rate giữa Train và Test:** Vì test luôn nằm ở mốc cắt mới nhất còn train ở các mốc cũ hơn, tỷ lệ churn có xu hướng tăng dần theo mốc cắt (`16.1% → 28.8%` trên dữ liệu synthetic cũ) — khiến model luôn phải đối mặt với sự dịch chuyển tiên nghiệm (prior shift) theo thời gian.
+
+---
+
+## Phụ lục nền tảng: Bản chất Logistic Regression (dùng làm gốc giải thích)
+
+### 1. Logistic Regression giải bài toán gì?
+Nó giải bài toán **phân loại nhị phân có kèm xác suất**:
+- Đầu vào: một loạt thông số của một người ($x_1, x_2, \dots, x_n$).
+- Đầu ra cần có: nhãn **Có / Không** ($1$ hoặc $0$, ví dụ *Churn / Không Churn*) và quan trọng hơn là **xác suất $P$ nằm từ `0%` đến `100%`** ($0 < P < 1$).
+*(Nếu dùng đường thẳng Linear Regression $\hat{y} = w_0 + w_1 x_1$, kết quả có thể ra `1.7` hoặc `-0.5` — không thể gọi là xác suất được.)*
+
+### 2. Cơ chế 2 bước bên trong Logistic Regression
+
+```text
+  Các đặc trưng (x₁, x₂, ..., xₙ)
+        │
+        ▼  [Bước 1: Cộng trọng số tuyến tính]
+  Điểm rủi ro tổng hợp z = w₀ + w₁x₁ + w₂x₂ + ... + wₙxₙ    (z ∈ (-∞, +∞))
+        │
+        ▼  [Bước 2: Ép qua hàm Sigmoid σ(z)]
+  Xác suất P(y=1 | x) = 1 / (1 + e^(-z))                     (P ∈ (0, 1))
+```
+
+- **Bước 1 — Tính điểm thô $z$ (Log-odds):** mỗi thông số $x_i$ nhân với trọng số $w_i$ ($w_i > 0$ kéo rủi ro lên, $w_i < 0$ kéo xuống).
+- **Bước 2 — Hàm Sigmoid $\sigma(z) = \frac{1}{1 + e^{-z}}$:** nén mọi giá trị $z \in (-\infty, +\infty)$ mượt vào $(0, 1)$ ($z = -5 \rightarrow 0.007$; $z = 0 \rightarrow 0.500$; $z = +5 \rightarrow 0.993$).
+
+### 3. Ví dụ tính tay siêu nhỏ
+Giả sử chỉ xét 2 thông số và model học được:
+
+$$
+z = -1.0 + 0.05 \times \text{recency} - 0.30 \times \text{frequency}
+$$
+
+- **Khách A** (`recency = 10`, `frequency = 8`): $z = -2.9 \implies P \approx \mathbf{5.2\%}$ (an toàn).
+- **Khách B** (`recency = 80`, `frequency = 2`): $z = +2.4 \implies P \approx \mathbf{91.7\%}$ (rất dễ rời bỏ).
+- **Về mặt hình học:** $z = 0$ là một đường thẳng / siêu phẳng chia không gian thành 2 nửa; càng nằm xa mặt phẳng về phía nào thì xác suất càng tiệm cận $1$ hoặc $0$.
+
+### 4. Ý nghĩa của Log-odds & Cách model học trọng số (Log Loss)
+- **Log-odds:** với $\text{odds} = \frac{P}{1 - P}$, biến đổi ngược Sigmoid cho $\ln\left(\frac{P}{1 - P}\right) = z = w_0 + \sum w_i x_i$. Vì vậy việc đặt `class_weight="balanced"` làm dịch chuyển $w_0$ (cộng hằng số vào $z$), tương đương nhân `odds` với một hằng số ở bước Calibration.
+- **Cách học trọng số (Log Loss / Binary Cross-Entropy):**
+  - Nếu nhãn thật $y = 1$: phạt $-\ln(\hat{p})$ (đoán $\hat{p} = 0.01$ bị phạt rất nặng $\approx 4.61$; đoán $\hat{p} = 0.95$ phạt nhẹ $\approx 0.05$).
+  - Nếu nhãn thật $y = 0$: phạt $-\ln(1 - \hat{p})$.
+  - Hàm Log Loss của Logistic Regression là **hàm lồi (convex)** có đúng 1 đáy duy nhất, nên bộ giải (`lbfgs`) luôn hội tụ về nghiệm tối ưu toàn cục, không phụ thuộc hên xui điểm khởi tạo.
+
+### 5. Ghi chú từng bước trong vòng lặp tối ưu `fit()`
+- **Bước 1 (Tính dự đoán $\hat{p}$ từ $w$ hiện tại):**
+  - **Bản chất:** Ở vòng lặp đầu tiên khi khởi tạo $w = 0$, toàn bộ khách hàng đều ra $z = 0 \implies \hat{p} = \sigma(0) = 0.5$ (**bằng nhau hết** — trung lập 50/50, tránh lỗi $\ln(0) = -\infty$). Nhưng ngay khi qua Bước 3 (ghép $\hat{p}_k$ với đáp án thật $y_k$ và đặc trưng $x_{k,i}$ để tính gradient), các trọng số $w$ sẽ được hiệu chỉnh tách khỏi `0`, khiến từ vòng 2 trở đi $\hat{p}_k$ của từng khách hàng khác nhau rõ rệt.
+  - **Mục đích:** Tạo ra danh sách dự đoán $\hat{p}_1, \dots, \hat{p}_N$ để **cung cấp dữ kiện đầu vào cho Bước 2** (chấm điểm sai số Log Loss).
+- **Bước 2 (Tính tổng Log Loss + phần phạt L2):**
+  $$J(w) = -\sum_{k=1}^{N} \alpha_{y_k}\Big[ y_k \ln(\hat{p}_k) + (1 - y_k)\ln(1 - \hat{p}_k) \Big] + \frac{1}{2C}\sum_{j=1}^{11} w_j^2$$
+  - **Vì sao dùng công thức này:**
+    1. Không đếm đúng/sai `0/1` vì tạo bề mặt bậc thang phẳng lì, không biết nhích $w$ thế nào cho tốt hơn (`0.51` và `0.99` đều bị tính là 0 lỗi).
+    2. Dùng `-ln(...)` thay vì bình phương `(y - p_hat)^2` vì phạt tăng vọt lên $\infty$ khi tự tin đoán sai (`0.01 -> 4.61`, `0.0001 -> 9.21`), đồng thời khi ghép với Sigmoid tạo thành **hàm lồi trơn có đúng 1 đáy duy nhất**. Dấu `-` ở trước dùng để lật giá trị âm của $\ln(p)$ ($0 < p < 1$) thành số dương; hai cụm `y*ln(p)` và `(1-y)*ln(1-p)` là cách viết gộp `if/else` cho 2 nhãn.
+    3. $\alpha_{y_k}$ (`class_weight="balanced"`) phạt nặng hơn khi đoán sai lớp thiểu số, tránh model bỏ mặc nhóm ít.
+    4. Phạt L2 ($\frac{1}{2C}\sum w_j^2$) đánh thuế bình phương lên độ lớn $w_j$ để tránh model vặn trọng số lên quá lớn gây vách đá dựng đứng (overfit).
+  - **Bản chất con số $J(w)$ thu được:** Là **1 con số thực dương duy nhất** (chỉ dùng nội bộ lúc train) đại diện cho *"tổng hóa đơn tiền phạt (sai số đoán + độ cồng kềnh trọng số)"* — tức **độ cao hiện tại** trên cái bát tối ưu.
+  - **Mục đích sử dụng:** Làm hàm gốc để Bước 3 tính độ dốc (gradient), làm cảm biến kiểm tra xem bước nhảy mới có hạ thấp được sai số không (line search), và làm tín hiệu báo đã chạm đáy cho Bước 4 (`tol`).
+- **Tóm tắt tổng thể vòng lặp `fit()` (chốt bản chất & ranh giới `train` vs `test`):**
+  > Model dựa vào **bộ `train`** để học ra bộ trọng số $w^*$ tối ưu rồi lưu lại thành model để dùng (còn bộ `test` bị khóa kín, chỉ dùng sau cùng để chấm điểm trên người dùng chưa từng gặp):
+  > - **Bước 1:** Khởi tạo bộ $w$ ban đầu (thực tế `lbfgs` đặt $w = 0 \implies \hat{p} = 0.5$) để tính danh sách dự đoán $\hat{p}$ trên bộ `train`.
+  > - **Bước 2:** Tính tổng `Log Loss + Phạt L2` trên bộ `train` (Log Loss đo độ đoán sai; phạt L2 hãm không cho $w$ phình quá to gây vách đá dựng đứng / học vẹt; tham số `class_weight="balanced"` tham gia tại đây để cân bằng sức nặng 2 lớp trên tập `train`).
+  > - **Bước 3:** Dựa vào **độ dốc (gradient)** và **độ cong** của hàm phạt ở Bước 2 để điều chỉnh lại $w$, rồi lặp lại `Bước 1 → 2 → 3` cho tới khi tổng `Log Loss + Phạt L2` đạt **min** (bước thay đổi nhỏ hơn `tol = 1e-4` hoặc chạm `max_iter = 1000`) $\implies$ chốt bộ $w^*$ cuối cùng làm model.
+
+
+
+
