@@ -1,0 +1,471 @@
+@startuml package_dat_hang_thanh_toan
+' Biểu đồ gói - Phân hệ Giỏ hàng, Đặt hàng và Thanh toán (use case Online Order & Checkout)
+' Nguồn: sinh tự động từ build_pkg.py (cùng cây gói và quan hệ với ảnh PNG trong báo cáo).
+' Đối chiếu mã nguồn: BE/order-service, BE/payment-service, FE/src/features/{cart,checkout,profile}
+!include https://static.visual-paradigm.com/web/resources/plantuml-stdlib/themes/vp.puml
+set separator none
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 10
+skinparam packageStyle folder
+skinparam linetype ortho
+skinparam package {
+  BackgroundColor #7ACFF5
+  BorderColor #000000
+  FontColor #000000
+  FontSize 11
+}
+skinparam class {
+  BackgroundColor #7ACFF5
+  BorderColor #000000
+  ArrowColor #000000
+  FontSize 10
+  FontStyle bold
+  AttributeFontSize 9
+  StereotypeFontSize 9
+}
+package "Online Order & Checkout" as root {
+  package "infrastructure" as infrastructure {
+    package "orderservice.grpc" as grpc {
+      class InventoryGrpcClient {
+        +getInventory(productId : Long, variantId : Long) : InventoryGrpcResponse
+        +getBatchInventory(productIds : List<Long>) : BatchInventoryGrpcResponse
+      }
+      class ProductGrpcClient {
+        +getPriceInfo(productIds : List<Long>) : GetPriceInfoResponse
+      }
+    }
+    package "Spring Data Redis" as redislib {
+      class "RedisTemplate<K, V>" as RedisTemplate <<Interface>> {
+        +opsForValue() : ValueOperations<K, V>
+        +execute(script : RedisScript<T>, keys : List<K>, args : Object...) : T
+        +delete(key : K) : Boolean
+      }
+    }
+    package "orderservice.config" as config {
+      class RedisLuaScripts {
+        +stockDecrementScript() : DefaultRedisScript<Long>
+        +stockIncrementScript() : DefaultRedisScript<Long>
+      }
+    }
+    package "orderservice.client" as client {
+      class PromotionClient <<Interface>> {
+        +previewVoucher(req : VoucherApplyRequest) : ApiResponse<VoucherApplyResult>
+        +applyVoucher(req : VoucherApplyRequest) : ApiResponse<VoucherApplyResult>
+        +releaseVoucher(req : VoucherOrderActionRequest) : ApiResponse<Void>
+      }
+      class UserClient <<Interface>> {
+        +getProfileByKeycloakId(keycloakUserId : String) : ApiResponse<InternalUserProfile>
+        +redeemPoints(userId : Long, req : PointRedeemRequest) : ApiResponse<PointRedeemResult>
+        +refundPoints(userId : Long, req : PointRefundRequest) : ApiResponse<PointRefundResult>
+      }
+    }
+  }
+  package "domain" as domain {
+    package "orderservice.entity" as oent {
+      class Order {
+        -id : Long
+        -userId : String
+        -status : String
+        -totalAmount : BigDecimal
+        -discountAmount : BigDecimal
+        -finalAmount : BigDecimal
+        -couponCode : String
+        -pointsRedeemed : Integer
+        -pointDiscountAmount : BigDecimal
+        -shippingFee : BigDecimal
+        -shippingDiscountAmount : BigDecimal
+        -vatAmount : BigDecimal
+        -recipientName : String
+        -phoneNumber : String
+        -shippingAddress : String
+      }
+      class OrderItem {
+        -id : Long
+        -orderId : Long
+        -productId : Long
+        -variantId : Long
+        -productName : String
+        -variantAttr : String
+        -unitPrice : BigDecimal
+        -quantity : Integer
+        -subtotal : BigDecimal
+      }
+      class "OutboxEvent" as OOutbox {
+        -id : Long
+        -aggregateId : String
+        -aggregateType : String
+        -eventType : String
+        -payload : String
+        -status : String
+        -retryCount : Integer
+      }
+    }
+    package "orderservice.repository" as orepo {
+      class OrderRepository <<Interface>> {
+        +findByIdForUpdate(id : Long) : Optional<Order>
+        +countByUserIdAndStatusIn(userId : String, statuses : Collection<String>) : long
+        +findAllByStatusInAndCreatedAtBefore(statuses : List<String>, dateTime : LocalDateTime) : List<Order>
+      }
+      class OrderItemRepository <<Interface>> {
+        +findByOrderId(orderId : Long) : List<OrderItem>
+      }
+      class "OutboxEventRepository" as OOutboxRepo <<Interface>> {
+        +save(event : OutboxEvent) : OutboxEvent
+        +deleteByCreatedAtBefore(dateTime : LocalDateTime) : void
+      }
+    }
+    package "paymentservice.repository" as prepo {
+      class PaymentRepository <<Interface>> {
+        +findByOrderId(orderId : Long) : Optional<Payment>
+        +findByTxnRefWithLock(txnRef : String) : Optional<Payment>
+        +findByOrderIdWithLock(orderId : Long) : Optional<Payment>
+        +findExpiredAttempts(status : String, cutoff : LocalDateTime) : List<Payment>
+      }
+      class WebhookLogRepository <<Interface>> {
+        +save(log : WebhookLog) : WebhookLog
+      }
+      class "OutboxEventRepository" as POutboxRepo <<Interface>> {
+        +save(event : OutboxEvent) : OutboxEvent
+        +deleteByCreatedAtBefore(threshold : LocalDateTime) : void
+      }
+    }
+    package "paymentservice.entity" as pent {
+      class Payment {
+        -id : Long
+        -orderId : Long
+        -userId : String
+        -txnRef : String
+        -gatewayTxnId : String
+        -paymentMethod : String
+        -amount : BigDecimal
+        -status : String
+        -failureCode : String
+        -paidAt : LocalDateTime
+        -attemptAt : LocalDateTime
+        -previousTxnRefs : String
+      }
+      class WebhookLog {
+        -id : Long
+        -gateway : String
+        -rawPayload : String
+        -signatureValid : Boolean
+        -processed : Boolean
+      }
+      class "OutboxEvent" as POutbox {
+        -id : Long
+        -aggregateId : String
+        -aggregateType : String
+        -eventType : String
+        -payload : String
+        -published : boolean
+      }
+    }
+  }
+  package "application" as application {
+    package "orderservice.service" as osvc {
+      class CartServiceImpl {
+        -redisTemplate : RedisTemplate<String, Object>
+        -productGrpcClient : ProductGrpcClient
+        -inventoryGrpcClient : InventoryGrpcClient
+        +getCart(cartKey : String) : CartResponse
+        +addItemToCart(cartKey : String, sessionId : String, req : CartItemRequest) : CartResponse
+        +updateItemQuantity(cartKey : String, sessionId : String, productId : Long, variantId : Long, quantity : Integer) : CartResponse
+        +clearCart(cartKey : String, sessionId : String) : void
+        -resolveCartResponse(userId : String, rawItems : List<CartItemRequest>, strictDirectBuy : boolean) : CartResponse
+        -validateStock(productId : Long, variantId : Long, quantityRequested : int) : void
+      }
+      class OrderServiceImpl {
+        -orderRepository : OrderRepository
+        -orderItemRepository : OrderItemRepository
+        -outboxEventRepository : OutboxEventRepository
+        -cartService : CartService
+        -stringRedisTemplate : RedisTemplate<String, String>
+        -stockDecrementScript : DefaultRedisScript<Long>
+        -promotionClient : PromotionClient
+        -userClient : UserClient
+        -transactionTemplate : TransactionTemplate
+        +createOrder(userId : String, req : CheckoutRequest, idempotencyKey : String, email : String) : OrderResponse
+        +previewCheckout(userId : String, req : CheckoutPreviewRequest) : CheckoutPreviewResponse
+        +updateOrderStatus(orderId : Long, status : String) : void
+        +expireOrder(orderId : Long) : void
+        -validateCheckoutRules(userId : String, req : CheckoutRequest, cart : CartResponse) : String
+        -applyCouponToOrder(order : Order, userId : String, couponCode : String, totalAmount : BigDecimal, shippingFee : BigDecimal, items : List<OrderItem>) : void
+        -applyPointsToOrder(order : Order, keycloakUserId : String, pointsToRedeem : int) : void
+        -releaseVoucherForOrder(orderId : Long) : void
+        -saveOrderCreatedOutboxEvent(order : Order, items : List<OrderItem>, userId : String, email : String) : void
+      }
+      class CartService <<Interface>> {
+        +getCart(cartKey : String) : CartResponse
+        +buildDirectCart(items : List<CartItemRequest>) : CartResponse
+        +addItemToCart(cartKey : String, sessionId : String, req : CartItemRequest) : CartResponse
+        +updateItemQuantity(cartKey : String, sessionId : String, productId : Long, variantId : Long, quantity : Integer) : CartResponse
+        +removeItemFromCart(cartKey : String, sessionId : String, productId : Long, variantId : Long) : CartResponse
+        +clearCart(cartKey : String, sessionId : String) : void
+      }
+      class OrderService <<Interface>> {
+        +createOrder(userId : String, req : CheckoutRequest, idempotencyKey : String, email : String) : OrderResponse
+        +previewCheckout(userId : String, req : CheckoutPreviewRequest) : CheckoutPreviewResponse
+        +getOrder(orderId : Long, userId : String, rolesHeader : String) : OrderResponse
+        +updateOrderStatus(orderId : Long, status : String) : void
+        +expireOrder(orderId : Long) : void
+      }
+    }
+    package "orderservice.support" as osup {
+      class OrderPricingHelper {
+        +{static} calculate(subtotal : BigDecimal, productDiscount : BigDecimal, shippingDiscount : BigDecimal, pointDiscount : BigDecimal) : PricingBreakdown
+        +{static} calculatePointDiscount(pointsToRedeem : int, payableAfterProductDiscount : BigDecimal) : BigDecimal
+      }
+      class ShippingFeeCalculator {
+        +{static} calculate(orderSubtotal : BigDecimal) : BigDecimal
+      }
+      class OrderStatusMachine {
+        +{static} canTransition(from : String, to : String) : boolean
+        +{static} isFinal(status : String) : boolean
+      }
+    }
+    package "orderservice.event.consumer" as ocons {
+      class PaymentKafkaConsumer {
+        -orderService : OrderService
+        -orderRepository : OrderRepository
+        +consumePaymentEvent(message : String, ack : Acknowledgment) : void
+      }
+      class InventoryKafkaConsumer {
+        -orderService : OrderService
+        +consumeInventoryEvent(message : String, ack : Acknowledgment) : void
+      }
+    }
+    package "orderservice.scheduler" as osched {
+      class OrderExpiryScheduler {
+        -orderRepository : OrderRepository
+        -orderService : OrderService
+        +cleanupExpiredOrders() : void
+      }
+    }
+    package "paymentservice.service" as psvc {
+      class PaymentServiceImpl {
+        -paymentRepository : PaymentRepository
+        -webhookLogRepository : WebhookLogRepository
+        -outboxEventRepository : OutboxEventRepository
+        -restTemplate : RestTemplate
+        -vnpHashSecret : String
+        -codMaxAmount : BigDecimal
+        +initiatePayment(req : PaymentInitiateRequest) : PaymentInitiateResponse
+        +verifyVnPayCallback(queryParams : Map<String, String>) : String
+        +getPaymentStatus(orderId : Long, callerUserId : String, isAdminOrStaff : boolean) : PaymentStatusResponse
+        +cancelExpiredPayments() : void
+        -fetchOrderSummary(orderId : Long) : Map
+        -guardInFlightVnPayAttempt(orderId : Long) : void
+        -buildVnPayUrl(payment : Payment, txnRef : String, ipAddress : String, orderDeadline : LocalDateTime) : String
+        -hmacSha512(key : String, data : String) : String
+        -saveWebhookLog(rawPayload : String, signatureValid : boolean, processed : boolean) : void
+        -publishPaymentEvent(eventType : String, payment : Payment, amount : BigDecimal, info : String) : void
+      }
+      class PaymentService <<Interface>> {
+        +initiatePayment(req : PaymentInitiateRequest) : PaymentInitiateResponse
+        +verifyVnPayCallback(queryParams : Map<String, String>) : String
+        +getPaymentStatus(orderId : Long, callerUserId : String, isAdminOrStaff : boolean) : PaymentStatusResponse
+        +cancelExpiredPayments() : void
+      }
+    }
+    package "paymentservice.scheduler" as psched {
+      class PaymentScheduler {
+        -paymentService : PaymentService
+        +cleanupExpiredPayments() : void
+      }
+    }
+    package "paymentservice.dto" as pdto {
+      class PaymentInitiateRequest {
+        -orderId : Long
+        -amount : BigDecimal
+        -paymentMethod : String
+        -ipAddress : String
+        -userId : String
+        -email : String
+      }
+      class PaymentInitiateResponse {
+        -paymentId : Long
+        -txnRef : String
+        -redirectUrl : String
+      }
+      class PaymentStatusResponse {
+        -orderId : Long
+        -orderStatus : String
+        -paymentMethod : String
+        -paymentStatus : String
+        -failureCode : String
+        -amount : BigDecimal
+        -paidAt : LocalDateTime
+        -canRetry : boolean
+        -canSwitchToCod : boolean
+      }
+    }
+    package "orderservice.dto" as odto {
+      class CartItemRequest {
+        -productId : Long
+        -variantId : Long
+        -quantity : Integer
+      }
+      class CartResponse {
+        -userId : String
+        -items : List<CartItemResponse>
+        -totalAmount : BigDecimal
+        -finalAmount : BigDecimal
+      }
+      class CheckoutPreviewRequest {
+        -couponCode : String
+        -pointsToRedeem : Integer
+        -items : List<CartItemRequest>
+      }
+      class CheckoutPreviewResponse {
+        -subtotal : BigDecimal
+        -productDiscount : BigDecimal
+        -shippingDiscount : BigDecimal
+        -pointDiscount : BigDecimal
+        -shippingFee : BigDecimal
+        -vatAmount : BigDecimal
+        -finalAmount : BigDecimal
+        -codAvailable : boolean
+      }
+      class CheckoutRequest {
+        -recipientName : String
+        -phoneNumber : String
+        -shippingAddress : String
+        -couponCode : String
+        -pointsToRedeem : Integer
+        -note : String
+        -items : List<CartItemRequest>
+      }
+      class OrderResponse {
+        -id : Long
+        -status : String
+        -totalAmount : BigDecimal
+        -discountAmount : BigDecimal
+        -shippingFee : BigDecimal
+        -vatAmount : BigDecimal
+        -finalAmount : BigDecimal
+        -items : List<OrderItemResponse>
+      }
+      class OrderSummaryDto {
+        -orderId : Long
+        -userId : String
+        -finalAmount : BigDecimal
+        -status : String
+        -paymentDeadline : LocalDateTime
+      }
+    }
+  }
+  package "presentation" as presentation {
+    package "orderservice.controller" as octrl {
+      class CartController {
+        -cartService : CartService
+        +getCart(userId : String) : ApiResponse<CartResponse>
+        +addItemToCart(userId : String, sessionId : String, req : CartItemRequest) : ApiResponse<CartResponse>
+        +updateItemQuantity(userId : String, sessionId : String, productId : Long, variantId : Long, quantity : Integer) : ApiResponse<CartResponse>
+        +removeItemFromCart(userId : String, sessionId : String, productId : Long, variantId : Long) : ApiResponse<CartResponse>
+      }
+      class OrderController {
+        -orderService : OrderService
+        -userResolver : AuthenticatedUserResolver
+        +previewCheckout(userId : String, req : CheckoutPreviewRequest) : ApiResponse<CheckoutPreviewResponse>
+        +checkout(userId : String, email : String, idempotencyKey : String, req : CheckoutRequest) : ApiResponse<OrderResponse>
+        +getOrder(userId : String, roles : String, id : Long) : ApiResponse<OrderResponse>
+      }
+      class InternalOrderController {
+        -orderRepository : OrderRepository
+        -orderItemRepository : OrderItemRepository
+        +getOrderSummary(orderId : Long) : ApiResponse<OrderSummaryDto>
+      }
+    }
+    package "security" as security {
+      class AuthenticatedUserResolver {
+        +resolveUserId(headerUserId : String) : String
+        +resolveRolesHeader(headerRoles : String) : String
+        +isAdminOrStaff(rolesHeader : String) : boolean
+      }
+    }
+    package "paymentservice.controller" as pctrl {
+      class PaymentController {
+        -paymentService : PaymentService
+        +initiatePayment(userId : String, email : String, req : PaymentInitiateRequest, servletRequest : HttpServletRequest, auth : Authentication) : ApiResponse<PaymentInitiateResponse>
+        +retryPayment(orderId : Long, userId : String, email : String, body : RetryPaymentRequest, servletRequest : HttpServletRequest, auth : Authentication) : ApiResponse<PaymentInitiateResponse>
+        +getPaymentStatus(orderId : Long, auth : Authentication) : ApiResponse<PaymentStatusResponse>
+      }
+      class WebhookController {
+        -paymentService : PaymentService
+        -paymentRepository : PaymentRepository
+        +vnpayCallback(queryParams : Map<String, String>, request : HttpServletRequest) : ResponseEntity<?>
+      }
+    }
+    package "view" as view {
+      class CartPage {
+        -items : List<CartItemResponse>
+        -summary : CartResponse
+        +updateQty(productId : Long, variantId : Long, qty : int) : void
+        +handleRemove(productId : Long, variantId : Long) : void
+        +goToCheckout() : void
+      }
+      class CheckoutPage {
+        -txtRecipientName : String
+        -txtPhoneNumber : String
+        -txtShippingAddress : String
+        -txtCouponCode : String
+        -numPointsToRedeem : int
+        -selPaymentMethod : String
+        -idempotencyKey : UUID
+        +loadAddressData() : void
+        +handleSelectSavedAddress(id : Long) : void
+        +validateForm() : boolean
+        +placeOrder() : void
+      }
+      class OrderDetailPage {
+        -orderId : Long
+        -order : OrderResponse
+        -payInfo : PaymentStatusResponse
+        +loadPaymentStatus() : void
+        +handleRetryPayment(method : String) : void
+      }
+    }
+  }
+}
+
+CartPage ..> CheckoutPage
+CheckoutPage ..> OrderDetailPage
+CartPage ..> CartController
+CheckoutPage ..> OrderController
+CheckoutPage ..> PaymentController
+OrderDetailPage ..> PaymentController
+OrderController ..> AuthenticatedUserResolver
+CartController ..> CartService
+OrderController ..> OrderService
+PaymentController ..> PaymentService
+WebhookController ..> PaymentService
+octrl ..> odto
+pctrl ..> pdto
+CartServiceImpl ..|> CartService
+OrderServiceImpl ..|> OrderService
+OrderServiceImpl ..> CartService
+OrderServiceImpl ..> osup
+OrderServiceImpl ..> orepo
+OrderServiceImpl ..> client
+OrderServiceImpl ..> RedisTemplate
+OrderServiceImpl ..> RedisLuaScripts
+CartServiceImpl ..> RedisTemplate
+CartServiceImpl ..> grpc
+PaymentKafkaConsumer ..> OrderService
+InventoryKafkaConsumer ..> OrderService
+OrderExpiryScheduler ..> OrderService
+PaymentKafkaConsumer ..> OrderStatusMachine
+PaymentKafkaConsumer ..> POutbox : «Kafka» payment-events
+PaymentScheduler ..> PaymentService
+PaymentServiceImpl ..|> PaymentService
+PaymentServiceImpl ..> prepo
+psvc ..> pdto
+PaymentServiceImpl ..> InternalOrderController : «REST» /summary
+orepo ..> oent
+prepo ..> pent
+Order *-- OrderItem
+@enduml
