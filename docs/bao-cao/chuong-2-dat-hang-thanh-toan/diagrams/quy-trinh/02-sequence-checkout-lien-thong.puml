@@ -1,7 +1,12 @@
 @startuml
-' Sơ đồ tuần tự — Quy trình Đặt hàng và Thanh toán liên thông (VNPay), PHẦN 1: Đặt hàng
-' Đối chiếu mã nguồn 2026-12-05: FE CheckoutPage.jsx, order-service OrderController / OrderServiceImpl.createOrder /
-' CartServiceImpl / InventoryKafkaConsumer, inventory-service InventoryDeductService. Thông điệp trả về ghi 'return'.
+' Sơ đồ tuần tự thiết kế chi tiết — Đặt hàng và Thanh toán trực tuyến (VNPay)
+' Khuôn trình bày theo Hình 26 (sơ đồ tuần tự sản phẩm) và docs/bao-cao/QUY_CHUAN_THIET_KE_PARADIGM.md mục 9.4:
+' chỉ dùng actor / boundary / control / entity; Repository vẽ dạng control; thông điệp trả về ghi "return";
+' tự gọi có thanh kích hoạt lồng; thực thể được khởi tạo theo dạng Order(request) -> Order() -> return.
+' Đối chiếu mã nguồn 2026-12-05: FE CartPage.jsx, CheckoutPage.jsx (placeOrder), OrderDetailPage.jsx;
+' order-service OrderController.checkout, OrderServiceImpl.createOrder, CartServiceImpl;
+' payment-service PaymentController, WebhookController.vnpayCallback, PaymentServiceImpl.
+' Xử lý bất đồng bộ sau outbox (trừ kho, xác nhận đơn qua Kafka) không vẽ ở đây, xem biểu đồ hoạt động.
 <style>
 sequenceDiagram {
   actor { BackgroundColor #7ACFF5
@@ -16,20 +21,10 @@ sequenceDiagram {
   entity { BackgroundColor #7ACFF5
     LineColor #000000
     FontStyle bold }
-  participant { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  database { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  queue { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
   lifeLine { BackgroundColor #7ACFF5
     LineColor #000000 }
 }
 </style>
-
 skinparam backgroundColor white
 skinparam defaultFontName Arial
 skinparam defaultFontSize 11
@@ -41,77 +36,72 @@ skinparam ArrowThickness 1.0
 skinparam ArrowFontStyle bold
 skinparam defaultTextAlignment center
 skinparam sequenceMessageAlign center
-skinparam ParticipantPadding 4
-skinparam BoxPadding 4
-skinparam sequenceBoxBackgroundColor #FFFFFF
-skinparam sequenceBoxBorderColor #555555
-skinparam sequenceGroupBorderColor #000000
-skinparam sequenceGroupHeaderFontStyle bold
-skinparam sequenceDividerBackgroundColor #EEEEEE
-skinparam NoteBackgroundColor #FFFFE0
-skinparam NoteBorderColor #000000
+skinparam ParticipantPadding 3
 skinparam sequenceLifeLineBorderColor #000000
 skinparam sequenceLifeLineBackgroundColor #7ACFF5
 hide footbox
+autonumber "0:"
 
-autonumber "<b>0:"
-title Sơ đồ tuần tự đặt hàng và thanh toán liên thông (VNPay) — Phần 1: Đặt hàng
-actor "Khách hàng" as kh
-boundary "CheckoutPage\nView" as cp
-box "order-service" #FFFFFF
+title Sơ đồ tuần tự đặt hàng và thanh toán VNPay
+
+actor "Customer" as cus
+boundary "Cart\nView" as cv
+boundary "Checkout\nView" as ckv
+boundary "VNPay\nGateway" as vnp
+boundary "OrderDetail\nView" as odv
 control "Order\nController" as oc
+control "Payment\nController" as pc
+control "Webhook\nController" as wc
 control "OrderService\nImpl" as os
 control "CartService\nImpl" as cs
-control "Promotion\nClient" as pmc
-control "User\nClient" as usc
+control "PaymentService\nImpl" as ps
 control "Order\nRepository" as orp
 control "OrderItem\nRepository" as oirp
-control "OutboxEvent\nRepository" as obr
-control "InventoryKafka\nConsumer" as ikc
+control "Payment\nRepository" as prp
 entity "Order" as od
 entity "OrderItem" as oi
-end box
-database "Redis" as rd
-queue "Kafka" as kf
-participant "inventory-\nservice" as inv
-activate kh #7ACFF5
-kh -> cp : click Đặt hàng
-activate cp #7ACFF5
-cp -> cp : validateForm()
-cp -> oc : checkout(request, key)
+entity "Payment" as pay
+cus -> cv : click btnCheckout
+activate cus #7ACFF5
+activate cv #7ACFF5
+cv -> cv : navigateToCheckout()
+activate cv #7ACFF5
+deactivate cv
+cv -> ckv : call
+activate ckv #7ACFF5
+deactivate cv
+ckv --> cus : display checkout form
+cus -> ckv : input txtFullName, txtPhone & txtAddress
+cus -> ckv : input txtCouponCode & select rdoVnPay
+cus -> ckv : click btnPlaceOrder
+ckv -> ckv : placeOrder()
+activate ckv #7ACFF5
+deactivate ckv
+ckv -> oc : checkout(request, idempotencyKey)
 activate oc #7ACFF5
-oc -> os : createOrder(userId, req, key, email)
+oc -> os : createOrder(userId, request, key)
 activate os #7ACFF5
-os -> rd : setIfAbsent(checkout:lock:{userId}:{key})
-activate rd #7ACFF5
-rd --> os : return
-deactivate rd
-os -> cs : getCart(cart:{userId})
+os -> cs : getCart(cartKey)
 activate cs #7ACFF5
-cs -> rd : HGETALL cart:{userId}
-activate rd #7ACFF5
-rd --> cs : return
-deactivate rd
 cs --> os : return
 deactivate cs
 os -> os : validateCheckoutRules()
-loop mỗi sản phẩm trong giỏ
-os -> rd : execute(stockDecrementScript,\nproduct:stock:{pid}:{vid}, qty)
-activate rd #7ACFF5
-rd --> os : return
-deactivate rd
-end
-os -> od : builder().status(PENDING).build()
+activate os #7ACFF5
+deactivate os
+os -> os : execute(stockDecrementScript)
+activate os #7ACFF5
+deactivate os
+os -> od : Order(request)
 activate od #7ACFF5
+od -> od : Order()
+activate od #7ACFF5
+deactivate od
 od --> os : return
 deactivate od
-loop mỗi sản phẩm trong giỏ
-os -> oi : builder().unitPrice(...).build()
+os -> oi : OrderItem(cartItem)
 activate oi #7ACFF5
 oi --> os : return
 deactivate oi
-end
-group Transaction 1
 os -> orp : save(order)
 activate orp #7ACFF5
 orp --> os : return
@@ -120,211 +110,61 @@ os -> oirp : saveAll(orderItems)
 activate oirp #7ACFF5
 oirp --> os : return
 deactivate oirp
-end
-opt couponCode != null
-os -> pmc : applyVoucher(code, orderId, total, shippingFee)
-activate pmc #7ACFF5
-pmc --> os : return
-deactivate pmc
-os -> orp : save(order)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-end
-opt pointsToRedeem > 0
-os -> usc : getProfileByKeycloakId(userId)
-activate usc #7ACFF5
-usc --> os : return
-deactivate usc
-os -> usc : redeemPoints(userDbId, request)
-activate usc #7ACFF5
-usc --> os : return
-deactivate usc
-os -> orp : save(order)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-end
-note over os, orp : Áp voucher/điểm lỗi: hủy đơn (CANCELLED),\ntrả voucher/điểm, báo lỗi cho khách
-group Transaction 2
-os -> obr : save(OutboxEvent(OrderCreatedEvent))
-activate obr #7ACFF5
-obr --> os : return
-deactivate obr
-end
-os -> cs : clearCart(cart:{userId})
+os -> os : applyCouponToOrder()
+activate os #7ACFF5
+deactivate os
+os -> os : saveOrderCreatedOutboxEvent()
+activate os #7ACFF5
+deactivate os
+os -> cs : clearCart(cartKey)
 activate cs #7ACFF5
 cs --> os : return
 deactivate cs
-os -> rd : set(checkout:lock:{userId}:{key}, response)
-activate rd #7ACFF5
-rd --> os : return
-deactivate rd
 os --> oc : return
 deactivate os
-oc --> cp : return
+oc --> ckv : return
 deactivate oc
-== Saga trừ kho (bất đồng bộ, song song với Phần 2) ==
-obr ->> kf : OrderCreatedEvent (Debezium CDC)
-kf ->> inv : OrderCreatedEvent
-activate inv #7ACFF5
-inv -> inv : processOrderCreated()
-inv ->> kf : inventory-events (CONFIRMED)
-deactivate inv
-kf ->> ikc : consumeInventoryEvent()
-activate ikc #7ACFF5
-ikc -> os : updateOrderStatus(orderId,\nAWAITING_PAYMENT)
-activate os #7ACFF5
-os -> orp : findByIdForUpdate(orderId)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-os -> od : setStatus(AWAITING_PAYMENT)
-activate od #7ACFF5
-od --> os : return
-deactivate od
-os -> orp : save(order)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-os --> ikc : return
-deactivate os
-deactivate ikc
-@enduml
-
-@startuml
-' PHẦN 2: Thanh toán VNPay. Đối chiếu mã nguồn 2026-12-05: payment-service PaymentController / WebhookController /
-' PaymentServiceImpl.initiatePayment, verifyVnPayCallback; order-service InternalOrderController, PaymentKafkaConsumer,
-' OrderServiceImpl.updateOrderStatus; FE OrderDetailPage.jsx.
-<style>
-sequenceDiagram {
-  actor { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  boundary { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  control { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  entity { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  participant { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  database { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  queue { BackgroundColor #7ACFF5
-    LineColor #000000
-    FontStyle bold }
-  lifeLine { BackgroundColor #7ACFF5
-    LineColor #000000 }
-}
-</style>
-
-skinparam backgroundColor white
-skinparam defaultFontName Arial
-skinparam defaultFontSize 11
-skinparam defaultFontStyle bold
-skinparam shadowing false
-skinparam roundcorner 0
-skinparam ArrowColor #000000
-skinparam ArrowThickness 1.0
-skinparam ArrowFontStyle bold
-skinparam defaultTextAlignment center
-skinparam sequenceMessageAlign center
-skinparam ParticipantPadding 4
-skinparam BoxPadding 4
-skinparam sequenceBoxBackgroundColor #FFFFFF
-skinparam sequenceBoxBorderColor #555555
-skinparam sequenceGroupBorderColor #000000
-skinparam sequenceGroupHeaderFontStyle bold
-skinparam sequenceDividerBackgroundColor #EEEEEE
-skinparam NoteBackgroundColor #FFFFE0
-skinparam NoteBorderColor #000000
-skinparam sequenceLifeLineBorderColor #000000
-skinparam sequenceLifeLineBackgroundColor #7ACFF5
-hide footbox
-
-autonumber 53 "<b>0:"
-title Sơ đồ tuần tự đặt hàng và thanh toán liên thông (VNPay) — Phần 2: Thanh toán
-actor "Khách hàng" as kh
-boundary "CheckoutPage\nView" as cp
-boundary "OrderDetail\nPageView" as odp
-boundary "VNPay\nGateway" as vnp
-box "payment-service" #FFFFFF
-control "Payment\nController" as pc
-control "Webhook\nController" as wc
-control "PaymentService\nImpl" as ps
-control "Payment\nRepository" as prp
-control "OutboxEvent\nRepository" as pobr
-entity "Payment" as pay
-end box
-database "Redis" as rd
-queue "Kafka" as kf
-box "order-service" #FFFFFF
-control "InternalOrder\nController" as ioc
-control "PaymentKafka\nConsumer" as pkc
-control "OrderService\nImpl" as os
-control "Order\nRepository" as orp
-entity "Order" as od
-end box
-activate kh #7ACFF5
-activate cp #7ACFF5
-cp -> pc : initiatePayment(orderId, VNPAY)
+ckv -> pc : initiatePayment(orderId, VNPAY)
 activate pc #7ACFF5
 pc -> ps : initiatePayment(request)
 activate ps #7ACFF5
-ps -> rd : setIfAbsent(payment:initiate:lock:{orderId})
-activate rd #7ACFF5
-rd --> ps : return
-deactivate rd
-ps -> ioc : GET /internal/orders/{id}/summary
-activate ioc #7ACFF5
-ioc --> ps : return
-deactivate ioc
-ps -> ps : kiểm tra đơn, số tiền
-ps -> ps : guardInFlightVnPayAttempt()
-group Transaction
-ps -> prp : findByOrderIdWithLock(orderId)
-activate prp #7ACFF5
-prp --> ps : return
-deactivate prp
-ps -> pay : builder().status(PENDING).build()
+ps -> ps : fetchOrderSummary(orderId)
+activate ps #7ACFF5
+deactivate ps
+ps -> pay : Payment(order)
 activate pay #7ACFF5
+pay -> pay : Payment()
+activate pay #7ACFF5
+deactivate pay
 pay --> ps : return
 deactivate pay
 ps -> prp : save(payment)
 activate prp #7ACFF5
 prp --> ps : return
 deactivate prp
-ps -> ps : buildVnPayUrl()
-end
-ps -> rd : delete(payment:initiate:lock:{orderId})
-activate rd #7ACFF5
-rd --> ps : return
-deactivate rd
+ps -> ps : buildVnPayUrl(payment)
+activate ps #7ACFF5
+deactivate ps
 ps --> pc : return
 deactivate ps
-pc --> cp : return
+pc --> ckv : return
 deactivate pc
-cp -> vnp : redirect(paymentUrl)
-deactivate cp
-vnp --> kh : hiển thị trang thanh toán
-kh -> vnp : quét QR / nhập thẻ, OTP
-par IPN máy chủ - máy chủ
-vnp -> wc : vnpayCallback(queryParams) [IPN]
+ckv -> vnp : redirect(paymentUrl)
+activate vnp #7ACFF5
+deactivate ckv
+vnp --> cus : display payment page
+cus -> vnp : scan QR & input OTP
+vnp -> wc : vnpayCallback(params)
 activate wc #7ACFF5
-wc -> ps : verifyVnPayCallback(queryParams)
+wc -> ps : verifyVnPayCallback(params)
 activate ps #7ACFF5
-ps -> ps : hmacSha512(): so chữ ký
+ps -> ps : hmacSha512(data)
+activate ps #7ACFF5
+deactivate ps
 ps -> prp : findByTxnRefWithLock(txnRef)
 activate prp #7ACFF5
 prp --> ps : return
 deactivate prp
-ps -> ps : đối soát vnp_Amount
 ps -> pay : setStatus(SUCCESS)
 activate pay #7ACFF5
 pay --> ps : return
@@ -333,61 +173,32 @@ ps -> prp : save(payment)
 activate prp #7ACFF5
 prp --> ps : return
 deactivate prp
-ps -> pobr : save(OutboxEvent(PaymentSuccessEvent))
-activate pobr #7ACFF5
-pobr --> ps : return
-deactivate pobr
-ps --> wc : return "00"
-deactivate ps
-wc --> vnp : return 200 {RspCode: "00"}
-deactivate wc
-else Trình duyệt quay về vnp_ReturnUrl
-vnp -> wc : vnpayCallback(queryParams) [return URL]
-activate wc #7ACFF5
-wc -> ps : verifyVnPayCallback(queryParams)
+ps -> ps : publishPaymentEvent()
 activate ps #7ACFF5
+deactivate ps
 ps --> wc : return
 deactivate ps
-wc -> prp : findByTxnRef(txnRef)
-activate prp #7ACFF5
-prp --> wc : return
-deactivate prp
-wc --> odp : 302 /order/{orderId}?paymentResult=SUCCESS
+wc --> vnp : return
 deactivate wc
-activate odp #7ACFF5
-odp -> pc : getPaymentStatus(orderId)
+vnp -> wc : redirect(returnUrl)
+activate wc #7ACFF5
+deactivate vnp
+wc -> odv : redirect(/order/{id})
+activate odv #7ACFF5
+deactivate wc
+odv -> pc : getPaymentStatus(orderId)
 activate pc #7ACFF5
 pc -> ps : getPaymentStatus(orderId, userId)
 activate ps #7ACFF5
+ps -> prp : findByOrderId(orderId)
+activate prp #7ACFF5
+prp --> ps : return
+deactivate prp
 ps --> pc : return
 deactivate ps
-pc --> odp : return
+pc --> odv : return
 deactivate pc
-odp --> kh : hiển thị thanh toán thành công
-deactivate odp
-end
-== Xác nhận đơn hàng (bất đồng bộ qua Kafka) ==
-pobr ->> kf : PaymentSuccessEvent (Debezium CDC)
-kf ->> pkc : consumePaymentEvent()
-activate pkc #7ACFF5
-pkc -> os : updateOrderStatus(orderId,\nCONFIRMED)
-activate os #7ACFF5
-os -> orp : findByIdForUpdate(orderId)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-os -> os : canTransition()
-os -> od : setStatus(CONFIRMED)
-activate od #7ACFF5
-od --> os : return
-deactivate od
-os -> orp : save(order)
-activate orp #7ACFF5
-orp --> os : return
-deactivate orp
-os -> os : saveOutboxEvent()
-os --> pkc : return
-deactivate os
-deactivate pkc
-deactivate kh
+odv --> cus : display payment success
+deactivate odv
+deactivate cus
 @enduml
