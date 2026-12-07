@@ -150,3 +150,92 @@ $$
 
 
 
+---
+
+## Phụ lục 2: Log Loss và phạt L2 (cốt lõi)
+
+> **Nguồn:** `AI/forecast-service/app/training/train.py` (`_fit_classifier`, `C` mặc định `1.0`); thí nghiệm hiệu chỉnh REES46 ở `data/experiment-results/behavior_patterns/churn_design_choices_rees46_real.json`.
+
+### 1. Cốt lõi: hóa đơn phạt có 2 dòng
+Máy tìm bộ trọng số $w$ sao cho **tổng hóa đơn phạt nhỏ nhất**. Hai dòng phạt hai lỗi khác nhau và kéo ngược chiều:
+
+| Dòng | Phạt lỗi gì | Muốn $w$ |
+|---|---|---|
+| **Log loss** | Đoán sai so với đáp án thật (nhất là tự tin mà sai) | Đủ lớn để khớp dữ liệu |
+| **Phạt L2** $\tfrac12\sum w_j^2$ | $w$ quá lớn (cực đoan, học vẹt) | Nhỏ lại |
+
+Hình dung: $w$ là núm vặn độ nhạy. *Giám khảo dữ liệu* (log loss) trừ điểm khi đoán sai nên muốn vặn to; *giám khảo thận trọng* (L2) trừ điểm khi vặn quá to. Máy chọn vị trí núm khiến tổng điểm trừ ít nhất.
+
+### 2. Log loss
+$$\text{loss} = -\big[\,y\ln\hat p + (1-y)\ln(1-\hat p)\,\big]$$
+
+Khách thật sự rời bỏ ($y=1$): đoán $\hat p = 0{,}95$ phạt `0,05`; $0{,}5$ phạt `0,69`; $0{,}01$ phạt `4,61`. **Phạt sự tự tin sai, không chỉ phạt sai.** Dùng $-\ln$ vì ghép với sigmoid cho mặt phạt lồi (một đáy) và gradient lớn khi sai nhiều; đồng thời đây chính là $-\log$ likelihood (maximum likelihood).
+
+### 3. Ví dụ tính tay (4 khách, 1 đặc trưng)
+2 khách lâu chưa mua đều rời bỏ, 2 khách mới mua đều không rời bỏ; $z = w\cdot x$.
+
+| $w$ | $P$ đoán khách lâu chưa mua | Log loss | L2 $=\tfrac12 w^2$ | **Tổng** |
+|---|---|---|---|---|
+| 0 | 50% | 2,77 | 0 | 2,77 |
+| **1,0** | **73%** | 1,25 | 0,50 | **1,75** ← thấp nhất |
+| 3 | 95% | 0,19 | 4,50 | 4,69 |
+| 10 | 99,995% | 0,0002 | 50 | 50 |
+
+Chỉ có log loss thì $w\to\infty$ (cực đoan); chỉ có L2 thì $w=0$ (không học). Cộng cả hai cân bằng ở $w\approx1$: có học nhưng không cực đoan.
+
+### 4. Hàm mục tiêu thật của model
+$$\min_w\ \tfrac12\lVert w\rVert^2 + C\sum_k \alpha_k\,\text{loss}_k \qquad (C=1{,}0)$$
+- **$\alpha_k$ (`class_weight="balanced"`) không phải khoản phạt thứ ba**, chỉ là hệ số nhân làm đoán sai lớp thiểu số bị phạt nặng hơn.
+- Hệ số chặn $w_0$ không bị phạt L2; $C$ không được tinh chỉnh (dùng mặc định).
+- Log loss dùng để **huấn luyện**, AUC dùng để **đánh giá**.
+
+### 5. Tham số $C$
+$C$ là núm cân bằng hai dòng phạt: đứng trước log loss trong $\tfrac12\lVert w\rVert^2 + C\sum \text{loss}$ (còn gọi $\lambda = 1/C$ — nghịch đảo độ mạnh regularization).
+- **$C$ lớn:** log loss nặng hơn → $w$ to, bám sát dữ liệu, dễ học vẹt.
+- **$C$ nhỏ:** L2 nặng hơn → $w$ bị nén nhỏ, model khiêm tốn, đoán gần 50% hơn.
+
+Ví dụ 4 khách ở mục 3, đổi $C$ (tìm $w$ làm hóa đơn nhỏ nhất, tính tay):
+
+| $C$ | $w$ tối ưu | $P$ đoán khách lâu chưa mua |
+|---|---|---|
+| 0,1 | 0,18 | 54,5% |
+| **1 (mặc định)** | **1,04** | **73,9%** |
+| 10 | 2,65 | 93,4% |
+| 100 | 4,5 | 98,9% |
+
+- Code `_fit_classifier` **không truyền $C$**, dùng mặc định `C = 1.0` (model đã lưu: `C = 1.0`); dự án chưa tinh chỉnh.
+- *Suy luận (chưa đo):* với hơn 31.000 dòng, log loss nặng hơn L2 rất nhiều nên $C = 1{,}0$ nhiều khả năng chỉ chịu tác động L2 nhẹ; muốn khẳng định phải thử đổi $C$ và xem AUC.
+
+### 6. `class_weight="balanced"` làm xác suất lệch
+- **Cơ chế:** nhân hệ số $\alpha = \dfrac{n}{2\,n_{\text{lớp}}}$ trước mỗi điểm log loss. REES46 (63,11% rời bỏ): lớp rời bỏ $\alpha \approx 0{,}79$, lớp còn lại $\alpha \approx 1{,}36$ → tổng trọng số mỗi lớp đều 50%.
+- **Bản chất:** model học như thể tỉ lệ rời bỏ là 50/50 nên xác suất thô lệch. Chuyển về thế giới thật bằng cách nhân odds với $\pi/(1-\pi)$ ($= 1{,}711$ với $\pi = 0{,}6311$), tức cộng $\ln 1{,}711 = 0{,}537$ vào $z$.
+- **Hệ quả:** mức lệch không đều ở các mức xác suất (P thật 0,90 → thô 0,84; 0,50 → 0,37) nên **AUC không đổi nhưng thứ hạng $P \times \text{monetary}$ đổi**. Ví dụ X (0,90; 10 triệu) và Y (0,50; 20 triệu): giá trị thật Y (10,0) > X (9,0), nhưng dùng xác suất thô thì X (8,4) > Y (7,4).
+- **Số đo:** REES46 thô đoán `0,618` so với thực tế `0,688` (thấp); synthetic cũ `0,4217` so với `0,2420` (cao). AUC có và không `balanced`: `0,7354` và `0,7353`.
+
+### 7. Câu hỏi phản biện
+| Câu hỏi | Ý trả lời |
+|---|---|
+| Sao không dùng sai số bình phương? | Với sigmoid nó không lồi và học chậm đúng chỗ model sai mà tự tin; log loss lồi, một đáy, là likelihood của dữ liệu nhị phân |
+| Có hai loại phạt à? | Đúng: log loss phạt đoán sai, L2 phạt $w$ quá lớn; `class_weight` chỉ là hệ số nhân |
+| Vì sao xác suất ra bị lệch? | `class_weight="balanced"` đổi tiên nghiệm về 50/50. Trên REES46 (nền ~63%) model thô đoán thấp: `0,618` so với thực tế `0,688`; isotonic sửa ECE `0,081 → 0,035` |
+| Log loss của model là bao nhiêu? | **Chưa đo.** Dự án đo ECE và Brier, chưa đo log loss làm chỉ số đánh giá |
+| Sao không bỏ `balanced` cho khỏi phải hiệu chỉnh? | **Điểm yếu thật:** nền 63% không lệch nặng và AUC ngang nhau (0,7354 so với 0,7353), nên `balanced` không đem lại lợi ích đo được; **chưa đo** sai số hiệu chỉnh của bản không dùng `balanced`. Giữ nguyên vì isotonic dù sao cũng sửa lệch |
+| $C$ để làm gì? | Cân bằng khớp dữ liệu (log loss) và giữ $w$ nhỏ (L2): $C$ lớn thì bám dữ liệu hơn và dễ cực đoan, $C$ nhỏ thì khiêm tốn hơn; đổi $C$ cũng làm xác suất ra gần 50% hơn hoặc cực đoan hơn (chồng lên bước hiệu chỉnh isotonic) |
+| $C=1{,}0$ có tối ưu không? | Chưa tinh chỉnh; khác biệt giữa các thuật toán đã nhỏ hơn sai số đo (±0,0138) nên không đào sâu |
+
+---
+
+## Tiến độ học (cập nhật 2026-12-07)
+
+| Trạng thái | Nội dung |
+|---|---|
+| **Đã xong (đã xác nhận hiểu)** | Model 1 K-Means; Logistic Regression: hai bước `z` rồi sigmoid, log loss, phạt L2 |
+| **Đã học, chưa xác nhận** | Gradient (điều chỉnh $w$ theo độ dốc), tham số $C$, `class_weight="balanced"` làm xác suất lệch |
+| **Đang học: hiệu chỉnh isotonic** | Mục 1 (vì sao cần sửa xác suất; kiểm tra bằng cách gom nhóm người có xác suất gần nhau; xác suất nhóm là ước lượng cho từng người trong nhóm) đang được làm rõ. Chưa sang mục 2 (hàm bậc thang không giảm, cách gộp khối vi phạm PAV) và mục `CalibratedClassifierCV(cv=5)` |
+| **Chưa học** | Chọn ngưỡng 0,38 và cổng thay model; `expected_loss = P × monetary`; đọc hệ số `coef_` và permutation importance; `MinMaxScaler` với giá trị mặc định 9999; vì sao chọn Logistic Regression thay vì 9 thuật toán khác |
+
+**Điểm mở, chưa kiểm chứng (cần chuẩn bị khi phản biện):**
+- Hệ số `days_since_last_activity` trong model production rất nhỏ (thang chuẩn hóa tới 9999), trong khi permutation importance nói đặc trưng này áp đảo; có thể hai con số đo trên hai model khác nhau (bản fold và bản fit toàn bộ).
+- `cv=5` bên trong `CalibratedClassifierCV` là chia fold thường, không tách theo khách hàng; ảnh hưởng tới model production chưa được kiểm chứng (số đo ECE khi đánh giá vẫn sạch).
+- Doanh thu bao phủ K = 25: isotonic `9,0%` so với Platt `5,3%` dù ECE ngang nhau; mới có giả thuyết (isotonic gom khách điểm cao về xác suất sát 1 nên `monetary` quyết định thứ hạng), chưa đo.
+- Chưa đo log loss làm chỉ số đánh giá; chưa đo sai số hiệu chỉnh của bản không dùng `class_weight="balanced"`.
