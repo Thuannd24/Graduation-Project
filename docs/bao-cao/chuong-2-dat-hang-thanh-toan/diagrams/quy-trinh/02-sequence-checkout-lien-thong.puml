@@ -72,7 +72,21 @@ activate ckv #7ACFF5
 deactivate cv
 ckv --> cus : display checkout form
 cus -> ckv : input txtFullName, txtPhone & txtAddress
-cus -> ckv : input txtCouponCode & select rdoVnPay
+cus -> ckv : input txtCouponCode
+ckv -> oc : previewCheckout(request)
+activate oc #7ACFF5
+oc -> os : previewCheckout(userId, request)
+activate os #7ACFF5
+os -> cs : getCart(cartKey)
+activate cs #7ACFF5
+cs --> os : return
+deactivate cs
+os --> oc : return
+deactivate os
+oc --> ckv : return
+deactivate oc
+ckv --> cus : display order summary
+cus -> ckv : select rdoVnPay
 cus -> ckv : click btnPlaceOrder
 ckv -> ckv : placeOrder()
 activate ckv #7ACFF5
@@ -131,6 +145,10 @@ activate ps #7ACFF5
 ps -> ps : fetchOrderSummary(orderId)
 activate ps #7ACFF5
 deactivate ps
+ps -> prp : findByOrderIdWithLock(orderId)
+activate prp #7ACFF5
+prp --> ps : return
+deactivate prp
 ps -> pay : Payment(order)
 activate pay #7ACFF5
 pay -> pay : Payment()

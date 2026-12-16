@@ -9,23 +9,23 @@ hide empty members
 skinparam classAttributeIconSize 0
 skinparam shadowing false
 skinparam defaultFontName Arial
-skinparam defaultFontSize 10
+skinparam defaultFontSize 16
 skinparam packageStyle folder
 skinparam linetype ortho
 skinparam package {
   BackgroundColor #7ACFF5
   BorderColor #000000
   FontColor #000000
-  FontSize 11
+  FontSize 18
 }
 skinparam class {
   BackgroundColor #7ACFF5
   BorderColor #000000
   ArrowColor #000000
-  FontSize 10
+  FontSize 16
   FontStyle bold
-  AttributeFontSize 9
-  StereotypeFontSize 9
+  AttributeFontSize 15
+  StereotypeFontSize 14
 }
 package "Online Order & Checkout" as root {
   package "infrastructure" as infrastructure {
@@ -94,15 +94,6 @@ package "Online Order & Checkout" as root {
         -quantity : Integer
         -subtotal : BigDecimal
       }
-      class "OutboxEvent" as OOutbox {
-        -id : Long
-        -aggregateId : String
-        -aggregateType : String
-        -eventType : String
-        -payload : String
-        -status : String
-        -retryCount : Integer
-      }
     }
     package "orderservice.repository" as orepo {
       class OrderRepository <<Interface>> {
@@ -113,10 +104,6 @@ package "Online Order & Checkout" as root {
       class OrderItemRepository <<Interface>> {
         +findByOrderId(orderId : Long) : List<OrderItem>
       }
-      class "OutboxEventRepository" as OOutboxRepo <<Interface>> {
-        +save(event : OutboxEvent) : OutboxEvent
-        +deleteByCreatedAtBefore(dateTime : LocalDateTime) : void
-      }
     }
     package "paymentservice.repository" as prepo {
       class PaymentRepository <<Interface>> {
@@ -124,13 +111,6 @@ package "Online Order & Checkout" as root {
         +findByTxnRefWithLock(txnRef : String) : Optional<Payment>
         +findByOrderIdWithLock(orderId : Long) : Optional<Payment>
         +findExpiredAttempts(status : String, cutoff : LocalDateTime) : List<Payment>
-      }
-      class WebhookLogRepository <<Interface>> {
-        +save(log : WebhookLog) : WebhookLog
-      }
-      class "OutboxEventRepository" as POutboxRepo <<Interface>> {
-        +save(event : OutboxEvent) : OutboxEvent
-        +deleteByCreatedAtBefore(threshold : LocalDateTime) : void
       }
     }
     package "paymentservice.entity" as pent {
@@ -147,21 +127,6 @@ package "Online Order & Checkout" as root {
         -paidAt : LocalDateTime
         -attemptAt : LocalDateTime
         -previousTxnRefs : String
-      }
-      class WebhookLog {
-        -id : Long
-        -gateway : String
-        -rawPayload : String
-        -signatureValid : Boolean
-        -processed : Boolean
-      }
-      class "OutboxEvent" as POutbox {
-        -id : Long
-        -aggregateId : String
-        -aggregateType : String
-        -eventType : String
-        -payload : String
-        -published : boolean
       }
     }
   }
@@ -432,40 +397,70 @@ package "Online Order & Checkout" as root {
   }
 }
 
-CartPage ..> CheckoutPage
-CheckoutPage ..> OrderDetailPage
-CartPage ..> CartController
-CheckoutPage ..> OrderController
-CheckoutPage ..> PaymentController
-OrderDetailPage ..> PaymentController
-OrderController ..> AuthenticatedUserResolver
-CartController ..> CartService
-OrderController ..> OrderService
-PaymentController ..> PaymentService
-WebhookController ..> PaymentService
-octrl ..> odto
-pctrl ..> pdto
+' Quan hệ phụ thuộc. "B <.. A" = A phụ thuộc B (mũi tên chỉ vào B) nhưng xếp B ở tầng trên,
+' để tầng infrastructure/domain nằm trên cùng, presentation nằm dưới cùng như ảnh gốc.
+CartPage .right.> CheckoutPage
+CheckoutPage .right.> OrderDetailPage
+CartController <.. CartPage
+OrderController <.. CheckoutPage
+PaymentController <.. CheckoutPage
+PaymentController <.. OrderDetailPage
+OrderController .right.> AuthenticatedUserResolver
+CartService <.. CartController
+OrderService <.. OrderController
+PaymentService <.. PaymentController
+PaymentService <.. WebhookController
+odto <.. octrl
+pdto <.. pctrl
 CartServiceImpl ..|> CartService
 OrderServiceImpl ..|> OrderService
 OrderServiceImpl ..> CartService
-OrderServiceImpl ..> osup
-OrderServiceImpl ..> orepo
-OrderServiceImpl ..> client
-OrderServiceImpl ..> RedisTemplate
-OrderServiceImpl ..> RedisLuaScripts
-CartServiceImpl ..> RedisTemplate
-CartServiceImpl ..> grpc
-PaymentKafkaConsumer ..> OrderService
-InventoryKafkaConsumer ..> OrderService
-OrderExpiryScheduler ..> OrderService
-PaymentKafkaConsumer ..> OrderStatusMachine
-PaymentKafkaConsumer ..> POutbox : «Kafka» payment-events
-PaymentScheduler ..> PaymentService
+OrderServiceImpl .right.> osup
+orepo <.. OrderServiceImpl
+client <.. OrderServiceImpl
+RedisTemplate <.. OrderServiceImpl
+RedisLuaScripts <.. OrderServiceImpl
+RedisTemplate <.. CartServiceImpl
+grpc <.. CartServiceImpl
+PaymentKafkaConsumer .left.> OrderService
+InventoryKafkaConsumer .left.> OrderService
+OrderExpiryScheduler .left.> OrderService
+OrderStatusMachine <.. PaymentKafkaConsumer
+PaymentService <.. PaymentScheduler
 PaymentServiceImpl ..|> PaymentService
-PaymentServiceImpl ..> prepo
-psvc ..> pdto
+prepo <.. PaymentServiceImpl
+psvc .right.> pdto
 PaymentServiceImpl ..> InternalOrderController : «REST» /summary
-orepo ..> oent
-prepo ..> pent
-Order *-- OrderItem
+orepo .left.> oent
+prepo .right.> pent
+Order *-right- OrderItem
+
+' Bố cục: liên kết ẩn chỉ để xếp hình (không phải quan hệ), gom các class thành nhiều hàng cho gọn.
+InventoryGrpcClient -[hidden]down- ProductGrpcClient
+PromotionClient -[hidden]down- UserClient
+OrderRepository -[hidden]down- OrderItemRepository
+OrderPricingHelper -[hidden]down- ShippingFeeCalculator
+OrderPricingHelper -[hidden]down- OrderStatusMachine
+PaymentKafkaConsumer -[hidden]down- InventoryKafkaConsumer
+InventoryKafkaConsumer -[hidden]down- OrderExpiryScheduler
+PaymentController -[hidden]down- WebhookController
+PaymentStatusResponse -[hidden]down- CartItemRequest
+CartItemRequest -[hidden]down- CheckoutPreviewResponse
+CheckoutPreviewResponse -[hidden]down- OrderResponse
+CartResponse -[hidden]down- CheckoutRequest
+CheckoutRequest -[hidden]down- OrderSummaryDto
+' Ép tầng application nằm hẳn dưới tầng infrastructure/domain
+OrderItemRepository -[hidden]down- PaymentServiceImpl
+OrderItemRepository -[hidden]down- PaymentInitiateRequest
+OrderItemRepository -[hidden]down- PaymentInitiateResponse
+OrderItemRepository -[hidden]down- PaymentStatusResponse
+OrderItemRepository -[hidden]down- CartResponse
+OrderItemRepository -[hidden]down- CheckoutPreviewRequest
+UserClient -[hidden]down- OrderPricingHelper
+UserClient -[hidden]down- OrderServiceImpl
+ProductGrpcClient -[hidden]down- CartServiceImpl
+' Ép tầng presentation nằm hẳn dưới tầng application
+OrderExpiryScheduler -[hidden]down- CartController
+OrderSummaryDto -[hidden]down- PaymentController
+PaymentScheduler -[hidden]down- PaymentController
 @enduml

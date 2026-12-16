@@ -1,0 +1,76 @@
+@startuml 01-activity-checkout-en
+' Activity diagram - Online Order & Checkout (bản rút gọn 3 làn, tiếng Anh)
+' Cùng nội dung với hình tiếng Việt "Khách hàng | Hệ thống | Cổng VNPay"; định dạng theo hình
+' biểu đồ hoạt động Product Management (khung làn đậm, nền #7ACFF5).
+' Khung ngang (viền trên, đường dưới tiêu đề làn, viền đáy) được vẽ thêm sau khi render
+' vì PlantUML chỉ vẽ vạch dọc của swimlane.
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam defaultTextAlignment center
+skinparam ConditionStyle diamond
+
+skinparam activityBackgroundColor #7ACFF5
+skinparam activityBorderColor #000000
+skinparam activityBorderThickness 1
+skinparam activityDiamondBackgroundColor #7ACFF5
+skinparam activityDiamondBorderColor #000000
+skinparam activityStartColor #000000
+skinparam activityEndColor #000000
+
+skinparam swimlaneTitleBackgroundColor #FFFFFF
+skinparam swimlaneTitleFontStyle bold
+skinparam swimlaneTitleFontSize 13
+skinparam swimlaneBorderColor #000000
+skinparam swimlaneBorderThickness 3.5
+
+
+|Customer|
+start
+:Open Checkout Page;
+|System|
+:Display Cart & Subtotal;
+|Customer|
+:Enter Shipping Info, Promotions\n(if any) & Choose COD / VNPay;
+:Click "Place Order";
+|System|
+:Validate Info & Check Stock;
+if (Valid?) then (No)
+  |Customer|
+  :Receive Error Notification\n(Out of Stock / Invalid Info);
+  stop
+else (Yes)
+  |System|
+  :Create Order & Reserve Stock;
+  if (Payment Method?) then (COD)
+    |Customer|
+    :Receive COD Order\nSuccess Notification;
+    stop
+  else (VNPay)
+    |System|
+    :Redirect to VNPay Gateway;
+  endif
+endif
+|VNPay Gateway|
+:Display Payment Page;
+|Customer|
+:Scan QR / Enter Card & OTP\n(or Cancel Transaction);
+|VNPay Gateway|
+:Process Transaction;
+if (Successful?) then (Cancel / Error)
+  |System|
+  :Record Failure &\nKeep Order Pending;
+  |Customer|
+  :Receive Failure Notification\n(Retry Payment / Switch to COD);
+  stop
+else (Yes)
+endif
+|System|
+:Confirm Payment &\nFinalize Order;
+|Customer|
+:Receive Order & Payment\nSuccess Notification;
+stop
+@enduml
