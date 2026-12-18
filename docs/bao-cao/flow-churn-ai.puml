@@ -1,0 +1,248 @@
+' Flow chức năng AI churn risk — 2 sơ đồ hoạt động:
+'   A. Huấn luyện (AI/forecast-service/app/training/train.py)
+'   B. Quét rủi ro chạy thật (app/services/risk_scheduler.py + risk_scoring.py)
+' Xem trong VS Code: đặt con trỏ trong 1 khối @startuml rồi bấm Alt+D (extension PlantUML).
+
+@startuml flow-churn-A-huan-luyen
+skinparam defaultFontName Arial
+skinparam ActivityFontSize 12
+skinparam swimlaneWidth same
+title Luồng A — Huấn luyện churn AI (train.py · train_and_evaluate)
+
+|Admin / API|
+start
+:Admin gọi POST /api/v1/models/train;
+:forecast.py: kiểm tra quyền ADMIN
+→ gọi train_and_evaluate();
+
+|train.py|
+group A1. Dựng bảng học — _build_training_panel
+  #E3F2FD:Tính 5 mốc cắt = hôm nay − [270, 240, 210, 180, 150] ngày;
+  repeat
+    #E3F2FD:build_feature_matrix(as_of = mốc);
+    |MariaDB ecommerce_order_db|
+    #E3F2FD:SQL đọc orders + user_events tới mốc
+    → 11 đặc trưng / khách (rfm.py + behavior.py)
+    khách thiếu dữ liệu → điền 9999 / 0 (assembler.py);
+    |train.py|
+    #E3F2FD:compute_churn_labels(mốc, N ngày, nguồn "orders");
+    |MariaDB ecommerce_order_db|
+    #E3F2FD:SQL: khách nào có đơn trong (mốc, mốc + N] → có: nhãn 0
+    không có đơn: nhãn 1 (churn);
+    |train.py|
+    #E3F2FD:Ghép 11 đặc trưng + churn_label + cutoff
+    (1 dòng = 1 khách tại mốc này);
+  repeat while (Còn mốc cắt?) is (còn) not (đủ 5 mốc)
+  #E3F2FD:Gộp 5 mốc → panel (bảng học)
+  Chỉ giữ khách có frequency >= 2 đơn DELIVERED;
+  #E3F2FD:Chốt chặn dữ liệu bẩn — _assert_panel_not_contaminated;
+end group
+note right
+  Model đang chạy: N = 60 ngày, mốc [137..61]
+  → panel 31.458 dòng / 10.501 khách
+  (hằng số trong code: N = 120, mốc [270..150])
+end note
+if (Bảng học hợp lệ?\n(không nhiễm, >= 4 dòng)) then (không)
+  #FFCDD2:Raise RuntimeError → dừng train;
+  end
+else (có)
+endif
+
+group A2. K-Means — chia 4 nhóm khách
+  #E8F5E9:QuantileTransformer.fit_transform(11 đặc trưng);
+  #E8F5E9:KMeans(k = 4).fit_predict → cột cluster
+  + silhouette (độ tách cụm);
+  #E8F5E9:_assign_cluster_labels: tỉ lệ churn thật của từng cụm
+  At Risk = cụm churn cao nhất · 3 cụm còn lại đặt tên theo monetary;
+  if (Chênh churn giữa các cụm < 0,10?) then (có)
+    :Chỉ log cảnh báo;
+  else (không)
+  endif
+end group
+
+if (4 mốc cũ có đủ nhãn 0 và 1?) then (không)
+  #FFCDD2:Raise RuntimeError → dừng train;
+  end
+else (có)
+endif
+
+fork
+  group PHẦN ĐÁNH GIÁ — chỉ chấm trên khách model CHƯA thấy
+    group A3. Grouped CV — _evaluate_grouped_cv
+      #E3F2FD:test_pool = mốc MỚI NHẤT (10.501 khách)
+      train_pool = 4 mốc cũ (20.957 dòng)
+      StratifiedKFold chia khách của test_pool thành 5 phần;
+      repeat
+        #E3F2FD:fold_test = 1 phần (~2.100 khách)
+        fold_train = train_pool BỎ các khách đó (~16.700 dòng);
+        #E8F5E9:_fit_classifier(fold_train)
+        → MinMaxScaler + LR thô (fit);
+        #FFF3E0:predict_proba(fold_test) → _score
+        precision · recall · F1 (ngưỡng 0,5) · AUC;
+        #FFF3E0:Cất: per_fold (số đo) · _oof (P thô)
+        · _folds (scaler, clf, train_df, test_df);
+      repeat while (Còn lượt?) is (còn) not (đủ 5 lượt)
+      #FFF3E0:Gộp 5 lượt → mean ± std
+      (model đang chạy: AUC 0,7354 ± 0,0138);
+    end group
+    #ECEFF1:_oof thô → _tune_threshold + _ranking_metrics
+    → các key *_uncalibrated (chỉ để đối chiếu);
+    #ECEFF1:_evaluate_optimistic_split: chia kiểu cũ (khách trùng)
+    → optimistic_user_overlap (đo rò rỉ, chỉ để đối chiếu);
+    group A5. Chọn ngưỡng — _calibrated_oof
+      repeat
+        #E8F5E9:Lấy 1 gói trong _folds
+        _fit_calibrated(train_df, scaler) → LR + isotonic (fit);
+        #FFF3E0:predict_proba(test_df) → P đã hiệu chỉnh;
+      repeat while (Còn gói?) is (còn) not (đủ 5 gói)
+      #FFF3E0:Gộp → OOF đã hiệu chỉnh
+      (10.501 dòng: y_true, proba, monetary);
+      #FFF3E0:_tune_threshold: thử 0,05 → 0,95
+      giữ ngưỡng F1 cao nhất (model đang chạy: 0,38);
+      #FFF3E0:_ranking_metrics: precision@K, revenue_recall@K
+      (K = 25 / 50 / 100 / 200);
+    end group
+  end group
+fork again
+  group PHẦN PRODUCTION — học trên TOÀN BỘ panel, không chia test
+    group A4. Model xuất bản — _fit_classifier(panel)
+      #E8F5E9:MinMaxScaler + LR thô
+      (fit trên cả 31.458 dòng);
+    end group
+    group A6. Hiệu chỉnh — _fit_calibrated(panel, scaler)
+      #E8F5E9:CalibratedClassifierCV(LR, isotonic, cv = 5)
+      tự chia 5 phần nội bộ theo dòng, chỉ để hiệu chỉnh;
+      if (Hiệu chỉnh được?) then (được)
+        #E8F5E9:model = LR đã hiệu chỉnh
+        calibrated = True;
+      else (lỗi)
+        #E8F5E9:model = LR thô
+        calibrated = False;
+      endif
+    end group
+  end group
+end fork
+note right
+  Code chạy tuần tự A3 → A4 → A5 → A6.
+  Vẽ 2 nhánh vì chúng không dùng kết quả của nhau.
+  Phần đánh giá chỉ chuyển sang production 2 thứ:
+  ngưỡng 0,38 và số đo AUC (dùng ở A7).
+end note
+
+#FFF3E0:Ghép metadata classifier: số đo CV · threshold_tuning · ranking
+· panel_rows · panel_users · churn_rate_overall · label_definition · calibrated;
+
+group A7. Cổng thay model — _retrain_gate
+  #FFF3E0:Đọc metadata model đang chạy (theo latest.json);
+  if (Chưa có model nào?) then (đúng)
+    :Qua cổng;
+  elseif (label_version khác model cũ?) then (đúng)
+    :Qua cổng
+    (AUC của 2 định nghĩa nhãn không so được);
+  elseif (AUC mới >= AUC cũ − std cũ?) then (đúng)
+    :Qua cổng;
+  else (sai)
+    :KHÔNG qua cổng;
+  endif
+end group
+
+|Kho model AI/models|
+group Lưu — save_model (2 model, cùng 1 version = thời điểm train)
+  #F3E5F5:churn_kmeans/<version>/model.joblib
+  chứa {scaler: QuantileTransformer, kmeans, cluster_labels} (gói K-Means)
+  metadata.json: segmentation_metrics, segment_profiles, label_definition;
+  #F3E5F5:churn_classifier/<version>/model.joblib
+  chứa {scaler: MinMaxScaler, model, uncalibrated_model, calibrated, calibration_method} (gói LR)
+  metadata.json: số đo CV, ngưỡng, ranking, kết quả cổng,
+  feature_importance, label_definition;
+  #F3E5F5:Mỗi lần save_model ghi thêm 1 dòng run_log.jsonl (luôn ghi);
+  if (Qua cổng?) then (qua)
+    #F3E5F5:latest.json → version mới
+    (luồng B bắt đầu dùng model + ngưỡng mới);
+  else (không qua)
+    #F3E5F5:latest.json giữ version cũ
+    (model mới vẫn được lưu nhưng không dùng);
+  endif
+end group
+
+|Admin / API|
+:Trả metrics (classifier + segmentation);
+stop
+
+legend right
+  |= Màu |= Phần |
+  |<#E3F2FD>   | Chuẩn bị dữ liệu |
+  |<#E8F5E9>   | Huấn luyện (fit) |
+  |<#FFF3E0>   | Đánh giá / chọn ngưỡng |
+  |<#ECEFF1>   | Chỉ để đối chiếu |
+  |<#F3E5F5>   | Lưu model |
+  |<#FFCDD2>   | Dừng train |
+endlegend
+@enduml
+
+
+@startuml flow-churn-B-quet-rui-ro
+skinparam defaultFontName Arial
+skinparam ActivityFontSize 13
+skinparam swimlaneWidth same
+title Luồng B — Quét rủi ro churn (tự chạy định kỳ, chỉ dự đoán, không học lại)
+
+|Lịch / Admin|
+start
+:APScheduler mỗi RISK_SCAN_INTERVAL_HOURS (mặc định 1 giờ, max_instances=1)
+hoặc Admin gọi POST /api/v1/risk/trigger-scan;
+
+|risk_scheduler.py|
+:run_risk_scan → _compute_selection
+(chạy trong thread riêng để không chặn event loop);
+#E3F2FD:feature_store.refresh: tính lại 11 đặc trưng mọi khách
+(fast_compute, pandas) → ghi đè bảng user_feature_vectors;
+
+|risk_scoring.py|
+if (Đã có 2 model?) then (chưa)
+  :ModelNotTrainedError;
+  |risk_scheduler.py|
+  :Bỏ qua lần quét (SKIPPED);
+  end
+else (có)
+endif
+|risk_scoring.py|
+#E3F2FD:predict(): đọc user_feature_vectors (feature_store.load);
+:Nạp churn_kmeans + churn_classifier theo latest.json;
+#E8F5E9:K-Means (scaler + kmeans đã lưu) → segment
+LR đã hiệu chỉnh → churn_probability
+expected_loss = churn_probability × monetary;
+
+|risk_scheduler.py|
+#FFF3E0:Tầng 0 — giữ khách >= 2 đơn DELIVERED;
+#FFF3E0:Tầng 1 (AI) — segment == "At Risk" VÀ P >= ngưỡng
+(effective_threshold: ngưỡng ghi trong metadata model, vd 0,38);
+#FFF3E0:Tầng 2 (luật) — có bỏ giỏ trong 24h tính tới NOW()?
+has_recent_abandoned_cart (1 câu SQL / ứng viên);
+note right
+  Dữ liệu demo đóng băng (2026-05-03 → 2026-10-01)
+  nên tầng này ra 0 khách khi chạy với NOW() thật
+end note
+#FFF3E0:Tầng 3 — xếp theo expected_loss giảm dần
+cắt theo ngân sách (mặc định 50 người / lần quét);
+:Gửi 1 ChurnRiskDetectedEvent cho mỗi khách được chọn
+risk_producer → Kafka topic user-risk-events;
+
+|promotion-service|
+:PromotionKafkaConsumer nhận sự kiện
+(eventUniqueId = userId:yyyyMMdd, chống trùng trong ngày);
+if (Có chiến dịch đang bật với trigger ChurnRisk?) then (có)
+  :Khởi chạy quy trình BPMN của chiến dịch
+  (triggerByEventType) → chiến dịch quyết định phát gì;
+else (không)
+  :Bỏ qua;
+endif
+stop
+
+legend right
+  |= Màu |= Phần |
+  |<#E3F2FD>   | Dữ liệu đặc trưng |
+  |<#E8F5E9>   | Model chấm điểm |
+  |<#FFF3E0>   | Phễu lọc 4 tầng |
+endlegend
+@enduml
