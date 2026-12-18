@@ -1832,3 +1832,184 @@ khoá cả 2 việc đang treo — retrain `platform_v1` (recsys) VÀ lần đ�
 micro có thêm thông tin gì cho churn ngoài 11 feature production hay không. Thứ tự bắt buộc: sửa
 seeder xong → xong việc recsys đang làm → mới retrain churn. Không retrain churn trước khi seeder mới
 sẵn sàng — làm vậy sẽ lãng phí vì seeder cũ không phát được tín hiệu mới nào để model học thêm.
+
+---
+
+## 2026-12-11 — Thêm comment học code cho toàn bộ luồng churn (không đổi logic) + các điểm lệch phát hiện được
+
+Mục đích: người làm đồ án đọc code là hiểu, không phải đoán (chuẩn bị phản biện). Thêm khối TÓM TẮT
+đầu file (vai trò A/B, đầu vào, đầu ra, ai gọi), `# Bước n`, ý nghĩa hằng số; KHÔNG sửa code, KHÔNG
+xoá comment cũ. 17 file (repo chính, chưa commit): shared-common `rfm/behavior/assembler/fast_compute/
+feature_store/registry`, forecast-service `train/labels/risk_scoring/risk_scheduler/risk_producer/
+behavior_consumer/behavior_producer`, phần churn của `forecast.py`/`config.py`, BE
+`PromotionKafkaConsumer.consumeUserRiskEvent` + `CampaignTriggerService.triggerByEventType`.
+Kiểm chứng: so AST (bỏ docstring) trước/sau cho Python, bỏ comment rồi so token cho Java — 17/17 giống
+hệt; `py_compile` qua. Hệ quả: số dòng dịch (train.py +73) -> tham chiếu `file:dòng` cũ trong tài liệu
+học `docs/churn-risk/.../phan-bien.md` lệch, CHƯA cập nhật.
+
+Điểm lệch phát hiện trong lúc làm (chỉ ghi nhận, CHƯA sửa):
+- **Lỗi code nhỏ**: `_assert_panel_not_contaminated` tính `span_days` bằng hằng module
+  `LABEL_WINDOW_DAYS`, không theo cửa sổ nhãn thực của lần dựng panel. Model production không bị ảnh
+  hưởng (script tạo nó ghi đè thẳng hằng số), nhưng gọi panel với cửa sổ khác thì ngưỡng "stale" lệch.
+- Comment/docstring nói K-Means "chọn LOẠI campaign" (`train.py`, `risk_scoring.predict`) — thực tế
+  sự kiện Kafka chỉ gồm khách đã qua tầng 1 nên `segment` luôn là "At Risk". `train.py` nói "hợp đồng
+  với pricing.py" — không có nơi nào ghi kết quả K-Means vào `User.segmentationLabel` (API
+  `PUT /api/internal/users/{id}/segmentation` không có ai gọi).
+- Docstring `/models/label-diagnostics` (`forecast.py`) còn tả nhãn cũ "30 ngày, orders ∪ user_events".
+- Comment trỏ tới file không còn: `experiments/fast_panel_builder.py` (xoá ở 6b1e1c4),
+  `docs/AI/churn-risk-log.md` / `churn-risk-implementation-plan.md` (log thật ở đây, gp-docs-wt).
+- FE: tab biểu đồ phân khúc đã bị gỡ ở commit 747e90b; endpoint `/admin/analytics/segmentation` còn
+  nhưng không còn nơi gọi -> demo phân khúc chỉ được qua API.
+- Ghi nhớ khi demo: `published` của risk-scan = số SỰ KIỆN gửi, không phải số voucher; không có chiến
+  dịch Trigger_Event_ChurnRisk đang bật thì sự kiện bị ack và bỏ qua (không phát bù); tầng 2 dùng
+  NOW() nên dữ liệu lịch sử REES46 ra 0 khách.
+
+## 2026-12-11 — Cắt gọn Đợt 1: gỡ code thí nghiệm churn (chờ user review, CHƯA commit)
+
+Lý do: code churn ~4.250 dòng, user không kiểm soát kịp trước bảo vệ. Đợt 1 chỉ gỡ code THÍ NGHIỆM
+(không nằm trên luồng A train / luồng B quét mỗi giờ), không đổi hành vi chạy thật.
+
+- Xoá 5 file (1.372 dòng): `training/{ablation,calibration,label_diagnostics,rule_benchmark}.py`,
+  `shared_common/features/candidates.py`. Code cũ còn trong lịch sử git (HEAD ba9d3ce).
+- `forecast.py`: gỡ 4 import + 4 endpoint admin `/models/{ablation,calibration,label-diagnostics,
+  rule-benchmark}` (FE source không gọi; chỉ bản build cũ FE/dist có nhắc).
+- `train.py`: bỏ tham số `include_candidates` + nhánh ghép cột ứng viên trong `_build_training_panel`;
+  sửa 6 comment/docstring đang trỏ tới file đã xoá.
+- Test `test_admin_guard_and_timestamps.py`: bỏ 4 đường dẫn đã gỡ khỏi danh sách kiểm quyền ADMIN.
+- Giữ: `model_card.py` + `GET /models/card` (KICH_BAN_DEMO.md bước 9.3 dùng).
+- Số liệu thí nghiệm vẫn còn ở `data/experiment-results/` (ablation_real.log, rule_benchmark_real.log,
+  behavior_patterns/*.json) — báo cáo trích từ đó, không cần chạy lại code.
+
+Kiểm chứng đã làm: py_compile 3 file OK; grep không còn import/tham chiếu tới module đã xoá; so AST
+(bỏ docstring) `train.py` trước/sau: khác ĐÚNG chữ ký `_build_training_panel` + 3 dòng nhánh
+`include_candidates`. CHƯA chạy pytest/smoke `trigger-scan` (máy local thiếu sklearn/pytest, chưa
+được phép bật Docker). Chưa cập nhật nguồn số liệu ở MUC_LUC_BAO_CAO.md mục 4.3.
+
+## 2026-12-16 — Notebook xem data từng bước luồng A, tái hiện ĐÚNG model đang chạy
+
+- Notebook: `AI/forecast-service/notebooks/churn_train_walkthrough.ipynb` (chưa commit), 13 mục theo
+  bức tranh chung: dữ liệu nguồn → mốc cắt → 11 đặc trưng + nhãn (có ví dụ 1 khách churn / 1 ở lại)
+  → bảng học → K-Means → grouped CV → hiệu chỉnh → chọn ngưỡng (đồ thị + ma trận nhầm lẫn) → top-K
+  → model production → so với model.joblib đang chạy → cổng thay model. Chỉ ĐỌC DB + AI/models.
+- Môi trường: venv `D:/JAVA/.venv-churn-notebook` (Python 3.10, numpy 2.2.6, pandas 2.3.3,
+  scikit-learn 1.7.2, ... = đúng phiên bản trong image `ai-forecast-service`), ngoài repo.
+- Dữ liệu dựng bằng hàm `fast_compute.rfm_features/behavior_features` + `labels.compute_churn_labels`,
+  mốc cắt tính y hệt `retrain_on_real_rees46.py` (c692e3e). Để vừa RAM máy (~750 MB trống) chỉ đọc
+  `user_events` tới mốc cuối 02/08 (4,40 triệu / 7,38 triệu dòng, 123 MB) và `user_id` dạng category —
+  không đổi kết quả vì đặc trưng chỉ nhìn dữ liệu tới mốc.
+- Kết quả khớp model `20261005T152145239424`: bảng học 31.458 dòng / 10.501 khách / churn 0,6311;
+  AUC 0,7354 ± 0,0138; ngưỡng 0,38; churn theo cụm trùng hết; xác suất lệch tối đa 3,04e-08 so với
+  model.joblib. Đã kiểm `latest.json` và `run_log.jsonl` không đổi (không có model mới).
+
+## 2026-12-16 — Rà kịch bản demo "tạo user sẵn rồi chạy scan" trên model đang chạy
+
+- Ý tưởng của user: tạo trước user có lịch sử (60 ngày không mua, recency, monetary...), scan lần 1
+  chưa ra vì "P chưa đạt", thao tác vài hành vi rồi scan lại thì ra churn và được cấp voucher.
+- Đã chấm thử bằng chính model `20261005T152145239424` (script ở scratchpad `demo/sim_demo_user.py`,
+  `grid_demo_user.py`, `panel_seg_vs_p.py`; chỉ đọc model.joblib và panel.pkl):
+  - Thao tác live KHÔNG làm P tăng. Hệ số hành vi đều âm (cart_abandon −2,15, view_to_cart −1,95,
+    recent_view −1,38, category_diversity −2,83); P do lịch sử đơn quyết định (frequency −5,43,
+    recency +2,35). User nguội (3 đơn, đơn cuối cách 50 ngày): P 0,870 → 0,868 sau khi thêm giỏ.
+  - Ngưỡng 0,38 thấp hơn tỉ lệ churn nền 0,63. Trên panel thật chỉ 0,05% dòng At Risk có P < 0,38,
+    nên tầng 1 gần như chỉ lọc theo segment.
+  - Bẫy: chỉ cần 1 lượt VIEW_PRODUCT là user nguội chuyển At Risk → VIP Champions và rớt tầng 1.
+    Trên panel thật, At Risk có recent_view_count > 0 ở 0,01% số dòng. Trang chi tiết sản phẩm
+    (productApi.ts:183, header X-Track-View) sinh VIEW_PRODUCT, nên luồng thường "xem rồi thêm giỏ"
+    sẽ làm rớt tầng 1. Đây là mâu thuẫn thiết kế giữa cổng K-Means (At Risk ≈ không xem gì trong 7 ngày)
+    và tầng 2 (phải thêm giỏ trong 24h), là thêm một lý do để chốt hướng A/B/C cho cổng K-Means.
+  - Chống trùng ở promotion-service: businessKey = {campaignId}:Trigger_Event_ChurnRisk:{userId}:{yyyyMMdd}
+    (CampaignTriggerService.java:111-142); ngày tính theo UTC (risk_producer.py:46), đổi lúc 7h sáng giờ VN.
+- Đề xuất cho demo: lần scan đầu rớt ở tầng 2 (không phải ở P). Thao tác live là sửa giỏ mà không mở trang
+  chi tiết. Ma trận user chặn ở từng tầng, cộng thêm case scan lại không phát trùng. Dữ liệu tạo tương
+  đối theo NOW() ngay trước buổi demo. Chưa viết script tạo dữ liệu, chờ user duyệt.
+
+## 2026-12-17 — Kế hoạch demo churn end-to-end (đọc lại toàn bộ đường đi FE → AI → promotion)
+
+- File kế hoạch: `docs/bao-cao/KE_HOACH_DEMO_CHURN.md` ở worktree chính (chưa commit).
+- Đã đọc lại cả đường đi: giỏ hàng (order-service, Redis `cart:{sub}`, `UPDATE_QTY` chỉ phát khi món đã
+  có trong giỏ) → Kafka `cart-updated-events` → `user_events` → scan 4 tầng → `user-risk-events` →
+  promotion-service (chống trùng theo ngày UTC, Camunda asyncBefore, phát voucher cần user có trong
+  user-service, bắt buộc có ngân sách) → ví voucher (phải tải lại trang).
+- Chấm lại bằng model đang chạy theo đúng trạng thái user demo sẽ có
+  (scratchpad `demo/sim_states.py`): U3 = 3 đơn, đơn cuối cách 60 ngày, P lần lượt
+  0,975 (chưa có sự kiện) / 0,900 (sau đăng nhập) / 0,895 (sau bấm "+"), luôn At Risk. Chỉ rớt khi có
+  1 lượt VIEW_PRODUCT. U2 (6 đơn, xem 10 sản phẩm trong 7 ngày) ở cụm VIP, P 0,431; sau 8 ngày lượt xem
+  hết hạn thì chuyển thành At Risk, nên dữ liệu phải tạo sát giờ demo.
+- Phát hiện thêm: không có endpoint xem lý do từng user; `tools/data-seed` đã bị xóa ở 6b1e1c4 nên chưa có
+  script tạo dữ liệu; Keycloak OVERWRITE_EXISTING làm mất tài khoản tạo lúc chạy mỗi lần khởi động lại;
+  đơn tạo từ app lưu giờ VN, còn sự kiện lưu UTC; tài liệu KICH_BAN_DEMO mục 8 và HUONG_DAN mục 11 đã cũ.
+- Agent đọc promotion-service ghi nhầm ngưỡng là 0,25. Đã kiểm lại: 0,38 đọc từ metadata
+  (risk_scoring.py:70-75), 0,25 chỉ là giá trị dự phòng.
+- Chờ user duyệt: script tạo dữ liệu, công cụ xem lý do từng user (endpoint hoặc script), sao lưu AI/models,
+  chốt hướng A/B/C.
+
+## 2026-12-17 — "11 đặc trưng nhưng demo chỉ show được 1": đo đóng góp thật của từng đặc trưng
+
+- User phản biện: kịch bản demo chỉ cho thấy 1 hành vi (giỏ hàng). Đo trên model đang chạy để trả lời
+  (scratchpad `demo/contrib.py`, `global_importance.py`, `contrast.py`; chỉ đọc model + panel.pkl):
+  - LR: riêng `recency` giải thích **78,2%** phương sai logit trên panel 31.458 dòng. Xếp theo độ lệch chuẩn
+    phần đóng góp: recency 0,554 > category_diversity_viewed 0,309 > frequency 0,131 > cart_abandon 0,073
+    > 5 đặc trưng còn lại đều ≤ 0,05.
+  - `cancel_rate`, `discount_dependency`: min = max = 0 trên panel (REES46 không có đơn huỷ, không có mã giảm
+    giá), coef = 0, nên hoàn toàn không ảnh hưởng.
+  - MinMaxScaler bị giá trị cực đại kéo giãn: monetary max 10,7 tỷ (p95 144 triệu), days_since max 9999
+    (11 dòng mang giá trị canh 9999; p95 là 58), recent_view max 2697 (p95 38), conversion max 30 (p95 0,8).
+  - Với U3: recency đóng góp +1,55 vào logit, 10 đặc trưng còn lại cộng lại khoảng −0,08.
+  - Đối chứng, đổi 1 đặc trưng mỗi lần từ U3 (P 0,900): recency 10 ngày → 0,653; 40 đơn → 0,766;
+    14 danh mục → 0,749 (cụm đổi sang VIP); huỷ 50% / dùng mã 100% → 0,900, không đổi.
+  - K-Means (QuantileTransformer) thì nhạy với đặc trưng hành vi: 1 lượt xem đủ đổi cụm. Hai model nhìn
+    vào hai nhóm đặc trưng khác nhau.
+- Bug múi giờ: `orders.created_at` = LocalDateTime.now() theo giờ VN (Order.java:114, -Duser.timezone),
+  còn AI lọc `created_at <= pd.Timestamp.now()` của container (feature_store.py:59, fast_compute.py:69).
+  Suy ra: đơn mới đặt sẽ vô hình với AI khoảng 7h (chưa đo lúc chạy vì Docker đang tắt).
+- Phương án đưa cho user: A = giữ model, demo hiện đủ 11 đặc trưng + phần đóng góp + công cụ what-if + cặp
+  đối chứng, trình bày trung thực; B = sửa tiền xử lý LR rồi train lại (thí nghiệm 2026-12-03 cho thấy
+  AUC đổi ≤ 0,002, mọi số trong báo cáo sẽ đổi). Chờ user chọn.
+
+## 2026-12-17 — Kế hoạch demo bản "không sửa code": một khách đi qua 3 trạng thái
+
+- User: không còn thời gian sửa, cần cách demo thuyết phục nhất bằng những gì đã có.
+- Hướng chọn: tạo `khach_nguoi` bằng chính hệ thống (đăng ký, mua 3 đơn bằng "Mua ngay" để không xóa giỏ,
+  admin giao hàng, thêm 1 món vào giỏ), rồi dời lịch sử của khách này lùi 60 ngày bằng 2 câu UPDATE
+  (orders + user_events) để mô phỏng thời gian trôi qua.
+- Chấm bằng model đang chạy (scratchpad `demo/time_travel.py`):
+  - Trạng thái 1 (vừa mua, vừa xem, có bỏ giỏ): VIP Champions, P 0,46-0,48 → rớt tầng 1 dù đã đủ tầng 2.
+  - Trạng thái 2 (sau khi dời 60 ngày): At Risk, P 0,90 → rớt tầng 2.
+  - Trạng thái 3 (bấm "+"): At Risk, P 0,90 → được voucher.
+  - Biến thể 2 đơn / dời 45 ngày / chưa đăng nhập lại: vẫn At Risk, P từ 0,859 trở lên.
+- Đặc trưng thể hiện được qua bảng `user_feature_vectors` (feature store đã có) ở mỗi lần quét: đổi 6/11 cột.
+  Phần "AI học gì" dùng notebook đã chạy sẵn và `GET /models/card`.
+- File: `docs/bao-cao/KE_HOACH_DEMO_CHURN.md` (đã viết lại, chưa commit).
+
+## 2026-12-17 — Cho thấy K-Means trong demo: notebook mục 14 "chấm 1 khách"
+
+- User: demo chưa thể hiện được K-Means ở đâu. Kiểm thì thấy FE không còn tab "Phân tích AI" (sidebar admin
+  AdminSidebar.jsx:9-28). Phía forecast vẫn còn `GET /admin/analytics/segmentation` (forecast.py:216-257), nhưng
+  endpoint này chỉ trả số khách mỗi cụm. Model card có phần segmentation (model_card.py:112-132).
+- Đã thêm mục 14 (6 ô, chỉ đọc) vào cuối `AI/forecast-service/notebooks/churn_train_walkthrough.ipynb`:
+  14.1 nạp model theo latest.json + ngưỡng; 14.2 đọc 11 đặc trưng của 1 khách từ `user_feature_vectors`;
+  14.3 K-Means: khoảng cách tới 4 tâm cụm; 14.4 LR: đóng góp từng đặc trưng + P thô / P đã hiệu chỉnh;
+  14.5 bảng đạt/rớt tầng 0, 1a (K-Means), 1b (P), 2. Nguồn ô ở scratchpad `nb/demo_cells.py`.
+- Chạy thử 14.1, 14.3, 14.4 với hàng dựng tay (Docker tắt nên chưa chạy 14.2 và 14.5):
+  - Trạng thái 1: gần VIP nhất (7,285), At Risk xa nhất (15,173); P 0,460.
+  - Trạng thái 2: gần At Risk nhất (7,633); P 0,900, recency đóng góp +1,550.
+- Cập nhật KE_HOACH_DEMO_CHURN.md: mục 2.3, các bước B2/B4/B6 gọi mục 14, thêm A4-A5 (model card,
+  endpoint phân khúc), thêm câu hỏi "K-Means để làm gì".
+
+## 2026-12-17 — Demo nhiều khách: thêm 3 khách đối chứng + phát hiện lệch múi giờ 7h
+
+- User: 1 khách có thể chưa đủ thuyết phục, cần nhiều trường hợp hơn.
+- Chấm bằng model đang chạy (scratchpad `demo/multi_case.py`). Lần quét cuối, cả 4 khách đều có hành vi giỏ trong 24h:
+  - K1 `khach_nguoi`: 3 đơn rẻ, dời 60 ngày, bấm "+" → At Risk, P 0,900, expected_loss 1,35 triệu → được voucher, riskRank 2.
+  - K2 `khach_vip_nguoi`: 3 đơn × 10 triệu, dời 60 ngày, bấm "+" → At Risk, P 0,895, expected_loss 26,85 triệu → riskRank 1 (tầng 3).
+  - K3 `khach_mot_don`: 1 đơn, dời 60 ngày, có giỏ → At Risk, P 0,900 → rớt tầng 0.
+  - K4 `khach_vua_mua`: 3 đơn hôm nay, có xem hàng, có giỏ → VIP Champions, P 0,497 → rớt tầng 1a (K-Means).
+- Phát hiện (suy ra từ code, chưa đo lúc chạy): `orders.created_at` lưu giờ VN (Order.java:114, JVM
+  `-Duser.timezone=Asia/Ho_Chi_Minh`), container forecast chạy UTC (`python:3.10-slim`, không đặt TZ),
+  fast_compute.py:69 lọc `created_at <= as_of` → đơn mới vô hình với AI khoảng 7h. Nếu không xử lý: K1 trạng thái 1
+  và K4 bị tính 0 đơn, rớt tầng 0 thay vì tầng K-Means. Xử lý bằng dữ liệu (không sửa code): Q0 lùi giờ đơn demo 7 tiếng.
+  Buổi tập phải kiểm bằng `SELECT created_at, NOW(), UTC_TIMESTAMP()`.
+- Endpoint `/admin/analytics/segmentation` chỉ đọc feature store (risk_scoring.py:121), refresh chỉ ở lần quét
+  (risk_scheduler.py:78) → mốc so số cụm chuyển từ A5 sang sau quét 1 (B2).
+- Cập nhật KE_HOACH_DEMO_CHURN.md: mục 1.1 (ma trận 4 khách), 2.1 (tập bằng 4 tài khoản, kiểm múi giờ), 2.2 (4 tài khoản,
+  Q0, Q3 cho K2/K3 lúc chuẩn bị), B5-B7, C1-C3, mục 4 (Q0, Q1-Q4 cho danh sách khách), 5, 6 (2 câu hỏi mới), 7.

@@ -225,14 +225,149 @@ Ví dụ 4 khách ở mục 3, đổi $C$ (tìm $w$ làm hóa đơn nhỏ nhất
 
 ---
 
-## Tiến độ học (cập nhật 2026-12-07)
+## Phụ lục 3: Ngưỡng xác suất (cốt lõi)
+
+> **Nguồn:** `AI/forecast-service/app/training/train.py` (`_tune_threshold`, `_calibrated_oof`), `app/services/risk_scoring.py` (`effective_threshold`), kết quả REES46 (`retrain_rees46_real.json`, mục `threshold_tuning`).
+
+### 1. Ngưỡng để làm gì
+Đổi xác suất thành quyết định có/không: **$P \ge$ ngưỡng thì coi là "có nguy cơ"**. Dùng ở tầng 1 của phễu (cùng điều kiện phân khúc `At Risk`).
+
+### 2. Tính từ đâu
+- **Dữ liệu:** xác suất (đã hiệu chỉnh) của khách ở tập kiểm tra từng fold, gộp lại (~10.500 khách) — khách model chưa từng thấy lúc học nên không bị làm đẹp.
+- **Cách tính:** thử ngưỡng từ 0,05 đến 0,95 (bước 0,01); mỗi ngưỡng tính precision, recall và $F1 = \dfrac{2PR}{P+R}$; **chọn ngưỡng có F1 cao nhất**, lưu cùng model (khi chấm điểm đọc từ model, không đặt cứng).
+- **Ví dụ 8 khách** (xác suất → thật): `0,9→1`, `0,8→1`, `0,7→0`, `0,6→1`, `0,5→1`, `0,4→0`, `0,3→1`, `0,2→0` (5 người rời bỏ thật):
+
+| Ngưỡng | Precision | Recall | F1 |
+|---|---|---|---|
+| 0,65 | 0,67 | 0,40 | 0,50 |
+| 0,45 | 0,80 | 0,80 | 0,80 |
+| **0,25** | 0,71 | 1,00 | **0,83** |
+| 0,15 | 0,63 | 1,00 | 0,77 |
+
+- **REES46:** ngưỡng **0,38** cho recall `96,5%`, precision `72,1%`, F1 `0,825`; ngưỡng mặc định 0,5 cho `89,0%` / `75,0%` / `0,814`. Hạ ngưỡng → bắt nhiều hơn nhưng báo nhầm nhiều hơn.
+- Tính **trên thang đã hiệu chỉnh** (trên điểm thô cho ~0,34). F1 gần như phẳng trong khoảng 0,30–0,46 (0,821–0,825).
+- **Lưu ý:** tỉ lệ nền 63–69% nên ngưỡng 0,38 cho qua ~92% khách trong tập kiểm tra → bản thân nó lọc rất ít; phần lọc thật nằm ở các tầng sau (điều kiện bỏ giỏ 24 giờ, ngân sách).
+
+### 3. Câu hỏi phản biện
+| Câu hỏi | Ý trả lời |
+|---|---|
+| Ngưỡng để làm gì? | Đổi xác suất thành quyết định có/không (tầng 1 của phễu) |
+| Ngưỡng tính thế nào? | Thử 0,05–0,95 trên khách tập kiểm tra chưa từng thấy, chọn ngưỡng cho F1 cao nhất; lưu cùng model |
+| Sao 0,38 mà không 0,5? | Hạ ngưỡng bắt được nhiều khách rời bỏ hơn (96,5% so với 89,0%) đổi lại precision giảm nhẹ (72,1% so với 75,0%); chấp nhận được vì phía sau còn các tầng lọc |
+| Sao chọn theo F1? | F1 cân bằng bắt đủ và báo đúng. **Hạn chế:** F1 không tính chi phí voucher hay giá trị khách, nên ngưỡng tối ưu F1 chưa chắc tối ưu về kinh doanh |
+| Ngưỡng có nhạy không? | Không: F1 phẳng trong khoảng 0,30–0,46, chọn 0,38 hay 0,40 khác biệt rất nhỏ |
+| Ngưỡng có lọc được nhiều không? | **Điểm yếu thật:** chỉ lọc ~8% khách (92% vượt ngưỡng) vì tỉ lệ rời bỏ nền cao; lọc thực sự đến từ các tầng sau |
+| Vì sao tính trên thang đã hiệu chỉnh? | Ngưỡng tính trên điểm thô (~0,34) sai khi áp lên model đã hiệu chỉnh; code gắn cờ `calibrated` và lùi về 0,5 nếu model chưa hiệu chỉnh |
+| Ngưỡng có đặt cứng trong code không? | Không: lưu cùng model và mỗi lần huấn luyện tính lại (đo từng thay đổi: nhãn v1 → 0,24, nhãn v2 → 0,26) |
+
+---
+
+## Phụ lục 4: Bộ Q&A cho hội đồng hệ thống/backend (mức khái niệm)
+
+> Hội đồng chuyên hệ thống, không hỏi toán. Mỗi câu: **kết luận trước, lý do sau**. Phần nào chưa đo thì nói thẳng "chưa đo".
+
+| Câu hỏi | Ý trả lời |
+|---|---|
+| Xác suất P có đúng không? Kiểm tra thế nào, sao không phải "chấm bài trên đề đã học"? | Chia dữ liệu **theo khách** (Grouped CV): một khách không nằm đồng thời ở tập học và tập kiểm tra. Mọi số đo lấy trên khách **chưa từng thấy**; bước hiệu chỉnh cũng khớp lại trong từng fold. Kết quả: lệch trung bình (ECE) `0,081 → 0,035`, Brier `0,191 → 0,184`. **Hạn chế:** `cv=5` bên trong bước hiệu chỉnh chưa tách theo khách (chưa đo ảnh hưởng) |
+| P = 0,9 nghĩa là gì? | Khoảng **90% khách có điểm tương tự đã rời bỏ**. Đây là xác suất của nhóm giống người đó, không khẳng định chắc cho riêng một người. "Khớp cụm At Risk" là việc của K-Means, không phải của P |
+| AUC 0,735 là tốt hay dở? | Mức **vừa phải**. AUC đo xếp đúng thứ tự ai rủi ro hơn; ECE/Brier đo con số P có đúng. Cần cả hai. Dùng được vì giá trị nằm ở **xếp hạng theo ngân sách**, và phía sau còn các tầng lọc |
+| Sao chọn Logistic Regression mà không dùng mô hình mạnh hơn? | Đã thử **9 thuật toán khác** trên cùng bộ fold: nhóm boosting/RF chỉ nhỉnh `+0,0014 → +0,0082` AUC, **nằm trong sàn nhiễu `±0,0138`**; SVM, KNN, Naive Bayes, cây đơn **kém hơn** (`-0,012 → -0,026`). Giới hạn nằm ở **thông tin của 11 đặc trưng**, không ở mô hình. LR: ít tham số, nhanh, ít quá khớp, giải thích được |
+| Sao cần 2 mô hình? | Làm hai việc khác nhau. **K-Means** (không giám sát) chia khách thành phân khúc để hiểu và diễn giải. **Logistic Regression** (có giám sát) cho **xác suất rời bỏ riêng từng khách** để xếp hạng và tính tiền |
+| Nhãn "rời bỏ" định nghĩa thế nào? | Khách đã mua lặp lại (≥ 2 đơn giao thành công) mà **không đặt đơn nào** trong cửa sổ tương lai: 120 ngày theo cấu hình mặc định, 60 ngày với REES46 vì dữ liệu chỉ dài ~151 ngày. Đã kiểm tra 11 đặc trưng vẫn đủ cho cả mốc 60 và 120 ngày |
+| Dữ liệu lấy từ đâu, có phải dữ liệu giả không? | Hành vi và giao dịch lấy từ **REES46 thật (12/2019 → 4/2020)**, chuyển sang lược đồ của hệ thống (`10.501` khách, `31.458` dòng panel). Bộ sinh giả lập chỉ dùng cho unit test, không dùng để huấn luyện. Hai đặc trưng huỷ đơn và dùng voucher nguồn này không có nên model không dùng (hệ số bằng 0) |
+| AI mang lại giá trị gì cho kinh doanh? | Xếp theo **`P × monetary`** thay vì chỉ xác suất: với ngân sách giữ chân K = 25..200 khách, giữ được doanh thu rủi ro gấp **`12,75× → 60,27×`**. Trình bày dưới dạng **tỉ lệ**, không neo số tiền tuyệt đối (tỉ giá giả định 25.000) |
+| `P × monetary` có phải số tiền sẽ mất không? | **Không.** `monetary` là tiền **đã thu** trong quá khứ, dùng làm **đại lượng thay thế** cho giá trị khách. Đây là điểm ưu tiên để xếp hạng tương đối, không phải "cửa hàng sắp mất X triệu". Thiếu thêm khả năng khách quay lại nhờ ưu đãi và chi phí ưu đãi (chưa có dữ liệu phản hồi) |
+| Model mới huấn luyện xong có tự thay model cũ không? | Không. Có **cổng kiểm tra** (giống quality gate khi triển khai): với cùng định nghĩa nhãn, model mới chỉ được thay khi `AUC_mới ≥ AUC_cũ − độ lệch chuẩn của model cũ`. Cả hai model (K-Means và Logistic Regression) luôn cùng được thay hoặc cùng giữ, không lệch phiên bản |
+| Điểm yếu lớn nhất của phần AI? | (1) Chỉ ~8% khách bị ngưỡng loại, lọc thật nằm ở tầng sau. (2) `monetary` là tiền đã thu. (3) Chưa có dữ liệu phản hồi để đo hiệu quả ưu đãi. (4) Không đọc được độ quan trọng của đặc trưng trực tiếp từ hệ số (các đặc trưng tương quan mạnh) |
+| (Nếu bị hỏi thẳng) K-Means có làm tăng độ chính xác không? | **Không tăng.** Đã đo: kết hợp "At Risk **và** P ≥ 0,38" (4.157 người) có precision `85,5%`, còn chọn 4.157 người có P cao nhất cho `86,6%`. K-Means có giá trị ở **diễn giải và phân khúc**, không phải ở độ chính xác. `k = 4` có căn cứ: cho chênh lệch tỉ lệ rời bỏ giữa các cụm lớn nhất, cụm At Risk ổn định (Jaccard TB `0,96` qua 10 lần chạy) |
+
+---
+
+## Phụ lục 5: AUC và ECE (cốt lõi)
+
+> **Nguồn số:** `data/experiment-results/behavior_patterns/retrain_rees46_real.json` (AUC, F1, xếp hạng) và `churn_design_choices_rees46_real.json`, mục `E5_calibration` (ECE, Brier).
+
+### 1. Hai chỉ số, hai câu hỏi khác nhau
+| Chỉ số | Trả lời câu hỏi | Cách đọc | Số của đồ án |
+|---|---|---|---|
+| **AUC** | Người rời bỏ thật có được xếp **cao hơn** người ở lại không? | Trong 100 cặp (một người rời bỏ, một người ở lại), mô hình xếp đúng ~73 cặp. 0,5 = ngẫu nhiên, 1 = hoàn hảo. Chỉ nhìn **thứ tự**, không nhìn giá trị P | `0,735 ± 0,014` |
+| **ECE** | Con số **P có khớp thực tế** không? | Gom khách theo P thành nhóm, so P trung bình với tỉ lệ rời bỏ thật của nhóm, lấy độ lệch trung bình. 0 = khớp hoàn toàn | `0,0814 → 0,0353` (sau isotonic) |
+
+- **AUC không nằm trong luồng chấm điểm khách**, nó chỉ là bảng điểm dùng lúc huấn luyện (so 10 thuật toán, cổng thay model). Khách mới chưa có kết quả thật thì không tính được.
+- **AUC cao không đảm bảo P đúng:** isotonic làm ECE giảm `0,0814 → 0,0353` mà AUC gần như không đổi (`0,7352 → 0,7350`), vì hiệu chỉnh chỉ đổi giá trị P, không đổi thứ tự.
+- **Người rời bỏ thật không cần có P gần 1:** nhóm P = 0,8 thì khoảng 80% rời bỏ, người rời bỏ trong nhóm đó vẫn mang P = 0,8.
+
+### 2. Cặp Q&A
+**Hội đồng:** Em nói xác suất của mô hình đáng tin. Làm sao em chứng minh? Cho xem một con số và nói nó nằm trong file nào.
+
+**Trả lời:** "Em dùng hai chỉ số. AUC `0,735`: trong 100 cặp một người rời bỏ và một người ở lại, mô hình xếp đúng khoảng 73 cặp. ECE: P của mô hình lệch thực tế trung bình `8,1%`, sau hiệu chỉnh isotonic còn `3,5%`. Cả hai đo trên khách chưa từng thấy lúc học (`eval_protocol = grouped_cv__user_disjoint__train_on_earlier_cutoffs`; file còn lưu sẵn bản chung khách để đối chiếu, AUC gần như bằng nhau). ECE nằm trong `churn_design_choices_rees46_real.json`, AUC nằm trong `retrain_rees46_real.json`."
+
+### 3. Quy trình tính (từ code)
+
+> **Nguồn:** `AI/forecast-service/app/training/train.py` (`_evaluate_grouped_cv`, `_score`), `calibration.py` (`_reliability_curve`, `_ece`).
+
+**AUC** (dùng `roc_auc_score` của scikit-learn):
+1. Lấy mốc thời gian **mới nhất** làm tập kiểm tra; các mốc **cũ hơn** làm tập học.
+2. Chia khách mốc mới thành 5 phần (chia giữ tỉ lệ nhãn). Mỗi lần một phần là tập kiểm tra, khách phần đó **bị loại hẳn** khỏi tập học.
+3. Học mô hình trên tập học, cho P với khách kiểm tra (`predict_proba`).
+4. So P với **nhãn thật** (có đặt đơn trong 60 ngày sau mốc không), tính AUC của lần chia đó.
+5. Lặp 5 lần, lấy trung bình và độ lệch chuẩn: `0,7354 ± 0,0138`.
+
+**ECE** (10 nhóm đều theo P: `[0;0,1)`, `[0,1;0,2)`, ...):
+1. Gộp P của khách kiểm tra từ cả 5 lần chia (mỗi khách xuất hiện đúng 1 lần, ~10.501 khách). Với bản hiệu chỉnh, bước hiệu chỉnh khớp lại **trong tập học của từng lần chia**, không dùng dữ liệu toàn bộ.
+2. Xếp khách vào 10 nhóm theo P.
+3. Mỗi nhóm lấy **P trung bình** và **tỉ lệ rời bỏ thật**, tính độ lệch tuyệt đối giữa hai số.
+4. ECE = trung bình độ lệch của các nhóm, **có trọng số theo số khách mỗi nhóm**: $\text{ECE} = \dfrac{\sum_b n_b \cdot |P̄_b - y̅_b|}{N}$.
+
+**Điểm khác nhau của hai quy trình:** AUC tính riêng từng lần chia rồi lấy trung bình; ECE tính một lần trên P đã gộp. AUC chỉ dùng thứ tự P, ECE dùng giá trị P.
+
+### 4. Lỗi đã mắc khi tập trả lời
+- Nói "AUC 0,73 là lấy đúng 7/10 khách rời bỏ" (đó là **recall**, không phải AUC).
+- Nói "ECE cho thấy AUC lệch" (ECE đo **P** lệch thực tế).
+- Dùng số 6,7% (số trong ví dụ minh họa) thay vì số thật `3,5%`.
+- Quên nêu **đo trên dữ liệu nào** và **số nằm ở file nào**.
+
+---
+
+## Phụ lục 6: Sau khi chia tập học/kiểm tra, mỗi lần chấm làm gì (cốt lõi)
+
+> **Nguồn:** `AI/forecast-service/app/training/train.py` (`_evaluate_grouped_cv` dòng 457-541, `_fit_classifier` dòng 314-330, `_score` dòng 440-447).
+
+### 1. Bốn bước của mỗi lần chấm (lặp 5 lần)
+| Bước | Việc | Code |
+|---|---|---|
+| 1 | Chuẩn hóa 11 đặc trưng về thang 0–1 (`MinMaxScaler`), khớp **chỉ trên tập học** | `train.py:326-327` |
+| 2 | Học trọng số w bằng `LogisticRegression(class_weight="balanced", max_iter=1000)` | `train.py:328-329` |
+| 3 | Cho P thô với khách kiểm tra: `clf.predict_proba(scaler.transform(fold_test[columns]))` | `train.py:499-500` |
+| 4 | Chấm lần này (precision, recall, F1 ở ngưỡng 0,5, AUC), gom P và nhãn thật vào bảng chung | `train.py:503`, `440-447`, `514-523` |
+
+Sau 5 lần: lấy trung bình ± độ lệch chuẩn (`train.py:534-537`). **Chưa có isotonic và ngưỡng ở giai đoạn này**; hai việc đó làm sau trên bảng P đã gom (hiệu chỉnh trước, ngưỡng sau).
+
+### 2. Cơ chế chuẩn hóa `MinMaxScaler`
+- Công thức mỗi cột: $x' = \dfrac{x - \min}{\max - \min}$; nhỏ nhất thành 0, lớn nhất thành 1.
+- `fit_transform` ở tập học (`train.py:327`): đo min/max **trên tập học** rồi áp công thức.
+- Tập kiểm tra chỉ `transform` (`train.py:500`): dùng đúng min/max của tập học, **không** đo lại. Đo lại trên tập kiểm tra là dùng thông tin của khách chưa từng thấy.
+- Vì sao cần: phạt L2 cộng bình phương các w nên phụ thuộc thang của đặc trưng; cùng một thang thì phạt công bằng giữa các đặc trưng.
+
+### 3. Ghi chú: giá trị tập kiểm tra vượt max của tập học
+- Khách kiểm tra có giá trị lớn hơn max của tập học sẽ ra x' **lớn hơn 1** (ví dụ `frequency = 14` khi max học là 12 và min là 2: `(14−2)/10 = 1,2`). MinMaxScaler mặc định **không cắt** về [0, 1].
+- Logistic Regression là mô hình tuyến tính nên cứ **ngoại suy theo đường thẳng**: giá trị vượt càng xa thì $z$ càng lệch xa, P càng cực đoan. Không gây lỗi chạy, nhưng có thể làm P của khách đó kém đáng tin.
+- **Chưa đo:** chưa kiểm tra có bao nhiêu khách kiểm tra vượt max của tập học, và ảnh hưởng tới AUC/ECE. Khi chấm điểm khách thật (thang khớp trên toàn bộ dữ liệu học) cùng vấn đề này xảy ra với khách có giá trị lớn hơn mọi khách trong tập học.
+- Liên quan: mục 6 phía trên (giá trị mặc định 9999 làm max của `days_since_last_activity` rất lớn, nén các giá trị bình thường về sát 0).
+- Hướng cải thiện có thể cân nhắc: cắt (clip) về [0, 1] hoặc dùng `QuantileTransformer`; chưa thử.
+
+---
+
+## Tiến độ học (cập nhật 2026-12-09)
 
 | Trạng thái | Nội dung |
 |---|---|
-| **Đã xong (đã xác nhận hiểu)** | Model 1 K-Means; Logistic Regression: hai bước `z` rồi sigmoid, log loss, phạt L2 |
-| **Đã học, chưa xác nhận** | Gradient (điều chỉnh $w$ theo độ dốc), tham số $C$, `class_weight="balanced"` làm xác suất lệch |
-| **Đang học: hiệu chỉnh isotonic** | Mục 1 (vì sao cần sửa xác suất; kiểm tra bằng cách gom nhóm người có xác suất gần nhau; xác suất nhóm là ước lượng cho từng người trong nhóm) đang được làm rõ. Chưa sang mục 2 (hàm bậc thang không giảm, cách gộp khối vi phạm PAV) và mục `CalibratedClassifierCV(cv=5)` |
-| **Chưa học** | Chọn ngưỡng 0,38 và cổng thay model; `expected_loss = P × monetary`; đọc hệ số `coef_` và permutation importance; `MinMaxScaler` với giá trị mặc định 9999; vì sao chọn Logistic Regression thay vì 9 thuật toán khác |
+| **Đã xong (đã xác nhận hiểu)** | Model 1 K-Means; Logistic Regression: hai bước `z` rồi sigmoid, log loss, phạt L2; chọn ngưỡng xác suất (Phụ lục 3); AUC và ECE (Phụ lục 5, đã tập trả lời một lượt, còn mắc lỗi nhầm số) |
+| **Đã học, chưa xác nhận** | Gradient (điều chỉnh $w$ theo độ dốc), tham số $C$, `class_weight="balanced"` làm xác suất lệch; hiệu chỉnh isotonic (đã qua: vì sao cần sửa, bảng tra điểm thô → xác suất thật, xác suất nhóm vs từng người; chưa học kỹ cách gộp khối vi phạm PAV) |
+| **Đã có Q&A, chưa tập trả lời** | Phụ lục 4: các câu hội đồng mức khái niệm (kiểm chứng P, vì sao Logistic Regression, vì sao 2 mô hình, nhãn, dữ liệu, giá trị kinh doanh, `expected_loss`, cổng thay model, điểm yếu) |
+| **Chưa học sâu** | Đọc hệ số `coef_` và permutation importance (mới có Q&A mục 3 phía trên); `MinMaxScaler` với giá trị mặc định 9999 (mục 6) |
+
+**Lỗi hay mắc khi trả lời (rút từ buổi tập):** (1) sai thứ tự: phải hiệu chỉnh isotonic **trước**, chọn ngưỡng **sau**; (2) quên phạt L2, và nhầm `class_weight` là khoản phạt (thực ra là hệ số nhân theo từng mẫu); (3) nói `balanced` "cần khi data nhiều" (thực ra phụ thuộc mức mất cân bằng lớp); (4) nói "AUC không quan trọng" (AUC đo xếp hạng, ECE đo độ đúng của P, cần cả hai); (5) nhầm P = 0,9 với "khớp cụm At Risk".
 
 **Điểm mở, chưa kiểm chứng (cần chuẩn bị khi phản biện):**
 - Hệ số `days_since_last_activity` trong model production rất nhỏ (thang chuẩn hóa tới 9999), trong khi permutation importance nói đặc trưng này áp đảo; có thể hai con số đo trên hai model khác nhau (bản fold và bản fit toàn bộ).
