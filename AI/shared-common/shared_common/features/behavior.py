@@ -1,4 +1,12 @@
-"""Feature tính từ bảng `user_events` (ghi bởi forecast-service/behavior_consumer.py, Phase 4).
+"""TÓM TẮT
+- Vai trò: (1) `fetch_behavior_features` tính 5 feature hành vi từ bảng `user_events` cho luồng A
+  (huấn luyện); luồng B dùng bản pandas cùng công thức ở `fast_compute.behavior_features`.
+  (2) `has_recent_abandoned_cart` là LUẬT thời điểm ở tầng 2 của phễu phát voucher (luồng B).
+- Đầu vào: kết nối DB + `as_of` (hàm 1) hoặc 1 user_id (hàm 2).
+- Đầu ra: DataFrame index user_id, 5 cột (hàm 1); True/False (hàm 2).
+- Ai gọi: `assembler.build_feature_matrix` (hàm 1); `risk_scheduler._compute_selection` (hàm 2).
+
+Feature tính từ bảng `user_events` (ghi bởi forecast-service/behavior_consumer.py, Phase 4).
 
 Bảng sống trong DB của order-service (`ecommerce_order_db`) — xem lý do ở
 `docs/AI/churn-risk-implementation-plan.md` Phase 2 (cùng DB với `orders` để RFM/behavior
@@ -16,8 +24,8 @@ from shared_common.logger import get_logger
 
 logger = get_logger(__name__)
 
-DEFAULT_RECENT_WINDOW_DAYS = 7
-DEFAULT_ABANDON_WINDOW_DAYS = 30
+DEFAULT_RECENT_WINDOW_DAYS = 7  # cửa sổ đếm lượt xem gần đây (recent_view_count)
+DEFAULT_ABANDON_WINDOW_DAYS = 30  # cửa sổ cho bỏ giỏ, tỉ lệ xem->giỏ, số danh mục đã xem
 DEFAULT_ABANDON_GRACE_HOURS = 24  # bao lâu sau khi thêm giỏ mà chưa có đơn thì tính là "bỏ giỏ"
 
 
@@ -44,6 +52,7 @@ def fetch_behavior_features(
     as_of_clause = "NOW()" if as_of is None else "%(as_of)s"
     params = {} if as_of is None else {"as_of": as_of.to_pydatetime()}
 
+    # Bước 1: 6 câu SQL, mỗi câu ra 1 cột theo user_id; câu nào cũng chỉ lấy sự kiện <= as_of.
     recent_views_sql = f"""
         SELECT user_id, COUNT(*) AS recent_view_count
         FROM user_events
@@ -80,6 +89,8 @@ def fetch_behavior_features(
         GROUP BY ue.user_id
     """
 
+    # 2 câu dưới ra cột PHỤ (cart_add_count, view_count), không phải feature: chỉ để tính
+    # view_to_cart_conversion_rate ở Bước 4.
     cart_add_count_sql = f"""
         SELECT user_id, COUNT(*) AS cart_add_count
         FROM user_events
@@ -111,6 +122,7 @@ def fetch_behavior_features(
         GROUP BY user_id
     """
 
+    # Bước 2: chạy cả 6 câu SQL.
     with engine.connect() as conn:
         recent_views = pd.read_sql(recent_views_sql, conn, params=params)
         last_activity = pd.read_sql(last_activity_sql, conn, params=params)
@@ -119,10 +131,12 @@ def fetch_behavior_features(
         view_count = pd.read_sql(view_count_window_sql, conn, params=params)
         category_diversity = pd.read_sql(category_diversity_sql, conn, params=params)
 
+    # Bước 3: ghép theo user_id. Lấy last_activity làm gốc: user nào có ít nhất 1 sự kiện đều có ở đó.
     df = last_activity.set_index("user_id")
     for other in (recent_views, cart_abandon, cart_add, view_count, category_diversity):
         df = df.join(other.set_index("user_id"), how="outer")
 
+    # Bước 4: user không có loại sự kiện nào đó -> đếm = 0; rồi tính tỉ lệ xem -> thêm giỏ.
     df["recent_view_count"] = df["recent_view_count"].fillna(0)
     df["cart_abandon_count"] = df["cart_abandon_count"].fillna(0)
     df["cart_add_count"] = df["cart_add_count"].fillna(0)
@@ -130,6 +144,8 @@ def fetch_behavior_features(
     df["category_diversity_viewed"] = df["category_diversity_viewed"].fillna(0)
     # user chưa từng có hành vi nào (join outer sinh NaN) -> coi như "im lặng rất lâu"
     df["days_since_last_activity"] = df["days_since_last_activity"].fillna(abandon_window_days * 12)
+    # Lưu ý: user KHÔNG có sự kiện nào thì không có mặt trong bảng này; khi ghép với `orders` ở
+    # assembler.py, họ nhận days_since_last_activity = 9999 (xem `defaults` ở đó).
 
     # np.nan (KHÔNG phải pd.NA) làm mẫu số rỗng: pd.NA sinh dtype object sau phép chia, khiến
     # .fillna() phải "downcast" ngầm về float -> FutureWarning (xem cùng lý do ở rfm.py).
@@ -155,6 +171,10 @@ def has_recent_abandoned_cart(
     """Rule đơn giản dùng ở Phase 6 để quyết định THỜI ĐIỂM trigger (khác với feature ML ở trên,
     dùng để đo mức độ rủi ro nói chung): user có vừa thêm giỏ trong `within_hours` giờ gần đây mà
     chưa thanh toán không."""
+    # Trả về True/False. Gọi từ risk_scheduler (tầng 2 phễu), từng user một.
+    # - Mốc thời gian là NOW() thật của DB (hàm không nhận `as_of`).
+    # - Khác feature cart_abandon_count: ở đây đơn tạo BẤT KỲ lúc nào sau lần thêm giỏ đều tính là
+    #   "đã mua" (không giới hạn 24h).
     sql = """
         SELECT 1
         FROM user_events ue

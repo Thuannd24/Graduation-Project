@@ -1,4 +1,11 @@
-"""Dùng model đã train (app/training/train.py, lưu qua shared_common.registry) để CHỈ dự đoán
+"""TÓM TẮT (luồng B — chạy thật):
+- Vai trò: chấm điểm khách bằng 2 model ĐÃ LƯU: K-Means -> `segment`, Logistic Regression -> `churn_probability`.
+- Đầu vào: 11 đặc trưng/khách đọc từ feature store (bảng tính sẵn); model nạp theo con trỏ `latest.json`.
+- Đầu ra: DataFrame index user_id + 3 cột `segment`, `churn_probability`, `expected_loss`.
+- Ai gọi: `predict()` <- risk_scheduler (quét mỗi giờ) và GET /admin/analytics/segmentation;
+  `effective_threshold()` <- risk_scheduler tầng 1 (lấy ngưỡng P đang áp dụng).
+
+Dùng model đã train (app/training/train.py, lưu qua shared_common.registry) để CHỈ dự đoán
 — không bao giờ tự fit lại. Đây là điểm khác biệt cốt lõi so với `rfm.py` cũ (fit lại mỗi lần
 gọi, gây tâm cụm dịch chuyển liên tục giữa các lần scan — xem Context trong
 docs/AI/churn-risk-implementation-plan.md).
@@ -22,6 +29,7 @@ logger = get_logger(__name__)
 
 
 class ModelNotTrainedError(RuntimeError):
+    """Chưa có model nào được train -> báo lỗi rõ ràng thay vì trả số giả."""
     pass
 
 
@@ -42,6 +50,7 @@ def effective_threshold() -> tuple[float, bool]:
     try:
         bundle = load_model(MODEL_NAME_CLASSIFIER)
     except FileNotFoundError:
+        # Chưa train lần nào -> ngưỡng dự phòng trong config (mặc định 0.25).
         return forecast_settings.RISK_CHURN_PROBABILITY_THRESHOLD, False
 
     calibrated = bool(isinstance(bundle, dict) and bundle.get("calibrated"))
@@ -58,6 +67,7 @@ def effective_threshold() -> tuple[float, bool]:
         logger.info(f"Dùng ngưỡng override từ env: {override}")
         return override, True
 
+    # Ngưỡng tối ưu F1 do train.py::_tune_threshold ghi vào metadata lúc train (vd model đang chạy: 0.38).
     try:
         suggested = load_metadata(MODEL_NAME_CLASSIFIER)["metrics"]["threshold_tuning"][
             "suggested_threshold"
@@ -76,6 +86,8 @@ class RiskScoringService:
         """Trả DataFrame index user_id gồm toàn bộ feature gốc + 3 cột suy luận:
 
         - `segment` (KMeans) — chọn LOẠI campaign.
+          Lưu ý: thực tế `segment` chỉ dùng ở cổng lọc tầng 1 (== "At Risk") và biểu đồ admin; sự kiện
+          Kafka luôn mang "At Risk" (tầng 1 đã lọc) nên chiến dịch không rẽ nhánh theo nó.
         - `churn_probability` (Logistic Regression) — có đáng trigger hay không.
         - `expected_loss` = churn_probability x monetary — TỔN THẤT KỲ VỌNG, dùng để xếp hạng khi
           ngân sách voucher có hạn. Xếp theo xác suất thuần sẽ ưu tiên người P=0.95 mua 200k hơn
@@ -90,11 +102,13 @@ class RiskScoringService:
         `churn_probability` của user dưới mức đó là NGOẠI SUY, không đáng tin. Đường production
         (`risk_scheduler`) lọc dân số này ở tầng 0 trước khi dùng.
         """
+        # Bước 1: chưa có đủ 2 model thì báo lỗi rõ ràng.
         if not has_model(MODEL_NAME_KMEANS) or not has_model(MODEL_NAME_CLASSIFIER):
             raise ModelNotTrainedError(
                 "Chưa có model nào được train. Gọi POST /api/v1/models/train trước khi dùng endpoint này."
             )
 
+        # Bước 2: lấy 11 đặc trưng của MỌI khách (X: index user_id, cột FEATURE_COLUMNS).
         engine = get_engine(shared_settings.DB_NAME)
         if as_of is not None:
             # as_of LỊCH SỬ (vd đối chiếu/backfill) -> feature store chỉ lưu MỘT lát cắt "hiện tại",
@@ -112,24 +126,32 @@ class RiskScoringService:
                 feature_store.refresh(engine)
                 X = feature_store.load(engine)
         if X.empty:
+            # Không có khách nào -> trả bảng rỗng nhưng đủ 3 cột để nơi gọi không lỗi.
             return X.assign(segment=[], churn_probability=[], expected_loss=[])
 
+        # Bước 3: nạp 2 model theo con trỏ latest.json (tức model đã qua cổng thay model khi train).
         kmeans_bundle = load_model(MODEL_NAME_KMEANS)
         clf_bundle = load_model(MODEL_NAME_CLASSIFIER)
 
+        # Bước 4: chấm điểm. CHỈ .transform() (không fit) -> dùng đúng thang đo đã học lúc train.
+        # K-Means: chuẩn hoá bằng QuantileTransformer đã lưu -> số cụm 0..3 -> đổi ra tên cụm ở bước 5.
         X_scaled_km = kmeans_bundle["scaler"].transform(X[FEATURE_COLUMNS])
         cluster_ids = kmeans_bundle["kmeans"].predict(X_scaled_km)
-        cluster_labels = kmeans_bundle["cluster_labels"]
+        cluster_labels = kmeans_bundle["cluster_labels"]  # dict {số cụm: tên}, gán lúc train
 
+        # LR: chuẩn hoá bằng MinMaxScaler đã lưu. "model" là bản ĐÃ hiệu chỉnh isotonic (nếu hiệu chỉnh
+        # lỗi lúc train thì là bản thô, xem cờ "calibrated"). [:, 1] = cột xác suất của lớp 1 (churn).
         X_scaled_clf = clf_bundle["scaler"].transform(X[FEATURE_COLUMNS])
         churn_proba = clf_bundle["model"].predict_proba(X_scaled_clf)[:, 1]
 
+        # Bước 5: ghép kết quả vào bảng đặc trưng.
         result = X.copy()
         # .get(): KMeans có thể sinh cụm rỗng ở lần fit -> cụm đó không xuất hiện trong groupby khi
         # gán nhãn nên thiếu key. Predict gặp đúng cụm đó sẽ KeyError giết cả lần scan; "Unknown"
         # thì chỉ đơn giản không khớp AT_RISK_SEGMENT và bị bỏ qua.
         result["segment"] = [cluster_labels.get(int(c), "Unknown") for c in cluster_ids]
         result["churn_probability"] = churn_proba
+        # Tổn thất kỳ vọng = P x tổng chi tiêu; tầng 3 của risk_scheduler xếp hạng theo cột này.
         result["expected_loss"] = result["churn_probability"] * result["monetary"]
         return result
 

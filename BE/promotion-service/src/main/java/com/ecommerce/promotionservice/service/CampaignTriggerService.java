@@ -60,6 +60,7 @@ public class CampaignTriggerService {
             return userId != null ? userId.toString() : null;
         }
         if ("Trigger_Event_ChurnRisk".equals(triggerType)) {
+            // Kết quả: mỗi khách chỉ kích hoạt mỗi chiến dịch churn tối đa 1 lần/ngày (businessKey có id chiến dịch).
             // forecast-service tự sinh eventUniqueId dạng "{userId}:{yyyyMMdd}" (xem
             // AI/forecast-service/app/kafka/risk_producer.py) để chống trigger trùng trong
             // cùng ngày nếu risk-scan chạy nhiều lần/ngày — dùng lại nguyên giá trị đó, KHÔNG
@@ -70,12 +71,19 @@ public class CampaignTriggerService {
         return null;
     }
 
+    /**
+     * Nhận 1 sự kiện (vd Trigger_Event_ChurnRisk từ AI) -> tìm mọi chiến dịch đang bật, còn hạn, có đúng
+     * trigger này -> chạy quy trình BPMN của từng chiến dịch (mỗi chiến dịch 1 process instance).
+     * Không có chiến dịch nào thì return, sự kiện coi như bỏ qua.
+     */
     @Transactional
     public void triggerByEventType(String triggerType, Map<String, Object> eventVariables) {
+        // Bước 1: chiến dịch active=true, startDate < now < endDate, triggerType khớp.
         LocalDateTime now = LocalDateTime.now();
         List<Campaign> campaigns = campaignRepository
                 .findByActiveTrueAndTriggerTypeAndStartDateBeforeAndEndDateAfter(triggerType, now, now);
 
+        // Dự phòng: chiến dịch cũ chưa lưu cột triggerType -> đọc trigger từ workflow JSON của nó.
         if (campaigns.isEmpty()) {
             campaigns = campaignRepository.findByActiveTrueAndStartDateBeforeAndEndDateAfter(now, now).stream()
                     .filter(c -> triggerType.equals(resolveTriggerType(c)))
@@ -92,6 +100,7 @@ public class CampaignTriggerService {
         // Enrich variables first to ensure filter criteria (e.g. totalAmount) can be evaluated
         variableEnricher.enrich(eventVariables);
 
+        // Bước 2: chạy từng chiến dịch. Bộ lọc trigger chỉ có cho OrderSuccess/ReviewProduct; ChurnRisk luôn qua.
         for (Campaign campaign : campaigns) {
             if (!passesTriggerFilter(campaign, eventVariables)) {
                 log.info("Campaign id={} key={} skipped — trigger filter not met",
@@ -99,6 +108,7 @@ public class CampaignTriggerService {
                 continue;
             }
 
+            // Bước 3: chống chạy trùng. Churn: businessKey = {campaignId}:Trigger_Event_ChurnRisk:{userId}:{yyyyMMdd}.
             String eventUniqueId = resolveEventUniqueId(triggerType, eventVariables);
             if (eventUniqueId != null) {
                 String businessKey = campaign.getId() + ":" + triggerType + ":" + eventUniqueId;

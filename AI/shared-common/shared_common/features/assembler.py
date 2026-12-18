@@ -1,4 +1,11 @@
-"""Ghép feature từ `rfm.py` + `behavior.py` thành 1 ma trận chuẩn để KMeans/classifier dùng.
+"""TÓM TẮT
+- Vai trò: định nghĩa 11 feature chuẩn (`FEATURE_COLUMNS`) và ghép 6 feature từ `orders` (rfm.py)
+  + 5 feature hành vi (behavior.py) thành 1 ma trận, đầu vào chung của K-Means và Logistic Regression.
+- Đầu vào: kết nối DB + `as_of`. Đầu ra: DataFrame index user_id, đúng 11 cột, không NaN.
+- Ai gọi: `train.py:_build_training_panel` (luồng A), `risk_scoring.predict` khi có `as_of`.
+  Luồng B (chạy thật) chỉ dùng `FEATURE_COLUMNS` ở đây; số liệu do `fast_compute.py` tính.
+
+Ghép feature từ `rfm.py` + `behavior.py` thành 1 ma trận chuẩn để KMeans/classifier dùng.
 
 FEATURE_VERSION phải tăng bất cứ khi nào danh sách/công thức feature đổi — `registry.py` ghi
 version này kèm mỗi model artifact để trả lời "model đang chạy được train bằng bộ feature nào".
@@ -23,6 +30,7 @@ from shared_common.features.rfm import fetch_order_features
 
 FEATURE_VERSION = "churn_v1"
 
+# Thứ tự cột CỐ ĐỊNH: model được học và chấm điểm theo đúng danh sách này (`X[FEATURE_COLUMNS]`).
 FEATURE_COLUMNS = [
     "recency",
     "frequency",
@@ -49,6 +57,7 @@ def build_feature_matrix(engine: Engine, *, as_of: pd.Timestamp | None = None) -
 
     # Nếu 1 trong 2 nguồn hoàn toàn thiếu user đó (outer join sinh NaN), áp lại default hợp lý
     # thay vì để pandas tự đưa NaN vào tận constructor model.
+    # 9999 = "chưa từng / rất lâu rồi" cho 2 cột đếm ngày; các cột đếm và tỉ lệ = 0.
     defaults = {
         "recency": 9999,
         "frequency": 0,

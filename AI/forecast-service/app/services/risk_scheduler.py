@@ -1,4 +1,12 @@
-"""Chạy risk-scan định kỳ: predict (không refit) → lọc user "At Risk" + xác suất churn vượt
+"""TÓM TẮT (luồng B — chạy thật):
+- Vai trò: mỗi giờ chọn ra khách cần giữ chân rồi gửi sự kiện sang promotion-service.
+- Phễu: refresh feature store -> predict -> tầng 0 (>= 2 đơn) -> tầng 1 (At Risk & P >= ngưỡng)
+  -> tầng 2 (bỏ giỏ trong 24h) -> tầng 3 (xếp theo expected_loss, cắt ngân sách) -> Kafka.
+- Đầu ra: sự kiện ChurnRiskDetectedEvent (topic user-risk-events) + dict số khách còn lại sau từng tầng.
+- Ai gọi: lịch APScheduler (bật trong app/main.py lifespan) và POST /risk/trigger-scan (chạy tay).
+- KHÔNG đọc chiến dịch: promotion-service tự tìm chiến dịch đang bật khi nhận sự kiện.
+
+Chạy risk-scan định kỳ: predict (không refit) → lọc user "At Risk" + xác suất churn vượt
 ngưỡng → CHỈ publish cho user nào thực sự vừa bỏ giỏ hàng gần đây (rule tầng 2, xem Context trong
 docs/AI/churn-risk-implementation-plan.md — AI quyết định segment/xác suất, rule quyết định
 thời điểm). `max_instances=1` bắt buộc để tránh 2 lần scan chồng nhau nếu 1 lần chạy > interval.
@@ -18,6 +26,7 @@ from shared_common.pool import get_engine
 
 logger = get_logger(__name__)
 
+# Phải trùng tên nhãn train.py gán cho cụm rủi ro nhất (AT_RISK_LABEL); lệch là tầng 1 không còn ai.
 AT_RISK_SEGMENT = "At Risk"
 
 
@@ -27,12 +36,13 @@ class RiskScheduler:
         self._risk_producer = risk_producer
 
     def start(self):
+        """Đăng ký job quét lặp lại mỗi RISK_SCAN_INTERVAL_HOURS giờ (mặc định 1). Gọi 1 lần lúc service khởi động."""
         self._scheduler.add_job(
             self.run_risk_scan,
             "interval",
             hours=forecast_settings.RISK_SCAN_INTERVAL_HOURS,
             id="risk_scan_job",
-            max_instances=1,
+            max_instances=1,  # lần quét trước chưa xong thì không chạy chồng lần mới
         )
         self._scheduler.start()
         logger.info(
@@ -43,7 +53,10 @@ class RiskScheduler:
         self._scheduler.shutdown(wait=False)
 
     def _compute_selection(self) -> dict:
-        """Toàn bộ phần ĐỒNG BỘ (DB/pandas, có thể mất vài phút trên dữ liệu thật) — tách riêng để
+        """Làm gì: refresh đặc trưng + predict + lọc 4 tầng. Trả dict gồm `selected` (DataFrame khách
+        được chọn, đã xếp hạng) và số khách còn lại sau từng tầng; chưa có model thì status=SKIPPED.
+
+        Toàn bộ phần ĐỒNG BỘ (DB/pandas, có thể mất vài phút trên dữ liệu thật) — tách riêng để
         chạy qua `run_in_threadpool`, KHÔNG được gọi trực tiếp trong coroutine. Lý do: hàm async gốc
         chạy code đồng bộ kéo dài chặn luôn asyncio event loop, khiến consumer Kafka nền
         (`behavior_consumer`, chạy trên cùng loop) bỏ lỡ heartbeat và văng lỗi nội bộ của aiokafka
@@ -63,8 +76,9 @@ class RiskScheduler:
             # sẽ đọc lại đúng bản vừa refresh ở đây, không tự tính SQL chậm). Xem feature_store.py.
             engine = get_engine(shared_settings.DB_NAME)
             feature_store.refresh(engine)
-            df = risk_scoring_service.predict()
+            df = risk_scoring_service.predict()  # mọi khách + segment, churn_probability, expected_loss
         except ModelNotTrainedError as e:
+            # Chưa train model -> bỏ qua lần quét này, không báo lỗi.
             return {"status": "SKIPPED", "reason": str(e)}
 
         if df.empty:
@@ -81,6 +95,7 @@ class RiskScheduler:
         # Tầng 1 — AI: segment (KMeans) + xác suất churn (Logistic Regression) vượt ngưỡng.
         # Ngưỡng lấy qua effective_threshold() chứ KHÔNG đọc thẳng config: ngưỡng cấu hình được tune
         # trên thang xác suất đã hiệu chỉnh, gặp model cũ chưa hiệu chỉnh thì phải tự lùi về legacy.
+        # Vì tầng này bắt buộc segment == "At Risk", mọi sự kiện gửi đi đều mang segment "At Risk".
         threshold, calibrated = effective_threshold()
         candidates = population[
             (population["segment"] == AT_RISK_SEGMENT)
@@ -88,6 +103,8 @@ class RiskScheduler:
         ]
 
         # Tầng 2 — rule: chỉ đúng thời điểm (vừa bỏ giỏ hàng gần đây).
+        # Mỗi ứng viên 1 truy vấn SQL: có thêm giỏ trong 24h gần đây mà chưa đặt đơn không. Mốc là NOW()
+        # thật -> dữ liệu đã đóng băng (REES46 trong DB dời ngày về 2026-05-03..2026-10-01) sẽ ra 0 khách ở tầng này.
         engine = get_engine(shared_settings.DB_NAME)
         eligible_ids = [
             user_id
@@ -100,7 +117,7 @@ class RiskScheduler:
 
         # Tầng 3 — xếp hạng theo TỔN THẤT KỲ VỌNG rồi cắt theo ngân sách.
         ranked = eligible.sort_values("expected_loss", ascending=False)
-        budget = forecast_settings.RISK_MAX_VOUCHERS_PER_SCAN
+        budget = forecast_settings.RISK_MAX_VOUCHERS_PER_SCAN  # mặc định 50; 0 = không giới hạn
         selected = ranked.head(budget) if budget > 0 else ranked
 
         return {
@@ -112,12 +129,17 @@ class RiskScheduler:
         }
 
     async def run_risk_scan(self) -> dict:
+        """Làm gì: chạy _compute_selection rồi gửi 1 sự kiện Kafka cho mỗi khách được chọn. Trả dict
+        thống kê; `published` = số sự kiện đã gửi, KHÔNG phải số voucher thật (chiến dịch bên
+        promotion-service mới quyết định phát gì, không có chiến dịch đang bật thì không ai nhận)."""
+        # Phần tính toán đồng bộ và lâu -> chạy trong thread riêng để không chặn event loop
+        # (consumer Kafka hành vi chạy chung loop này).
         computed = await run_in_threadpool(self._compute_selection)
         if computed["status"] == "SKIPPED":
             logger.warning(f"Risk scan skipped: {computed['reason']}")
             return computed
 
-        if computed["selected"] is None:
+        if computed["selected"] is None:  # không có khách nào để chấm
             return {
                 "status": "SUCCESS",
                 "scored_users": 0,
@@ -131,6 +153,7 @@ class RiskScheduler:
         threshold, calibrated = computed["threshold"], computed["calibrated"]
         budget = computed["budget"]
         published = 0
+        # rank = thứ hạng theo expected_loss (1 = đáng giữ nhất), gửi kèm thành riskRank.
         for rank, (user_id, row) in enumerate(selected.iterrows(), start=1):
             await self._risk_producer.publish_churn_risk(
                 user_id,
@@ -148,6 +171,7 @@ class RiskScheduler:
             )
             published += 1
 
+        # Số khách đủ điều kiện nhưng bị cắt vì vượt ngân sách.
         skipped_by_budget = int(computed["ranked_count"] - len(selected))
         logger.info(
             f"Risk scan done: {computed['scored_users']} user chấm điểm -> {computed['in_population']} "

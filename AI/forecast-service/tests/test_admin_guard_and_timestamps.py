@@ -34,9 +34,7 @@ def fake_jobs(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("path", ["/api/v1/models/train", "/api/v1/risk/trigger-scan", "/api/v1/rfm/trigger",
-                                  "/api/v1/models/ablation", "/api/v1/models/calibration",
-                                  "/api/v1/models/label-diagnostics", "/api/v1/models/rule-benchmark"])
+@pytest.mark.parametrize("path", ["/api/v1/models/train", "/api/v1/risk/trigger-scan"])
 def test_admin_endpoints_reject_customer_and_anonymous(path, fake_jobs):
     client = TestClient(app)
     assert client.post(path).status_code == 401

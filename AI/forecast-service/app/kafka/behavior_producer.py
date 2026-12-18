@@ -1,4 +1,10 @@
-"""Publish vi hành vi (micro-behavior) do FE bắn lên Kafka, để chính `BehaviorEventConsumer` đọc
+"""TÓM TẮT (luồng B — thu thập dữ liệu):
+- Vai trò: đẩy lô vi hành vi FE (mở giỏ, bắt đầu thanh toán, cuộn trang...) lên topic `user-behavior-events`.
+- Đầu vào: list event từ endpoint POST /public/behavior/events (api/endpoints/forecast.py).
+- Đầu ra: message Kafka; sau đó `BehaviorEventConsumer` (cùng service) đọc lại và ghi vào `user_events`.
+- Ai gọi: endpoint ingest_behavior_events; start/stop do app/main.py lifespan.
+
+Publish vi hành vi (micro-behavior) do FE bắn lên Kafka, để chính `BehaviorEventConsumer` đọc
 lại và ghi vào `user_events`.
 
 Vì sao đi vòng qua Kafka thay vì endpoint ghi thẳng DB: giữ **đúng một** đường ghi vào `user_events`
@@ -54,6 +60,8 @@ class BehaviorEventProducer:
                 **event,
             }
             key = (event.get("sessionId") or event.get("userId") or "anonymous").encode("utf-8")
+            # `send` (khác `send_and_wait` của risk_producer): chỉ xếp vào hàng đợi gửi, không chờ Kafka
+            # xác nhận từng message -> nhanh, hợp với vi hành vi tần suất cao.
             await self._producer.send(
                 TOPIC_USER_BEHAVIOR, value=json.dumps(payload).encode("utf-8"), key=key
             )
