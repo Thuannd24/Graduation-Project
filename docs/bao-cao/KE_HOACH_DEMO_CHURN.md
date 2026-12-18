@@ -75,7 +75,7 @@ trường hợp chứng minh.
 
 ### 2.2 Sáng ngày demo (khoảng 2 giờ trước, vì có 4 khách)
 1. Khởi động hệ thống theo [KICH_BAN_DEMO.md mục 0.1-0.2](KICH_BAN_DEMO.md). Từ đây **không khởi động lại Keycloak**:
-   Keycloak nạp lại realm mỗi lần khởi động và xóa tài khoản tự đăng ký (`BE/docker-compose.yml:243`).
+   Keycloak nạp lại realm mỗi lần khởi động và xóa tài khoản tự đăng ký (`BE/docker-compose.yml:246`).
 2. **Đăng ký 4 tài khoản**, mỗi tài khoản một cửa sổ ẩn danh hoặc một trình duyệt riêng: `khach_nguoi` (K1),
    `khach_vip_nguoi` (K2), `khach_mot_don` (K3), `khach_vua_mua` (K4). Không dùng `customer`, vì tài khoản đó
    dùng cho phần demo mua hàng.
