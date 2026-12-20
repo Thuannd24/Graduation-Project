@@ -232,7 +232,7 @@ function ChatCardView({ card }) {
 }
 
 const STARTER_PROMPTS = [
-  { text: "Gợi ý quà tặng dưới 500 nghìn", icon: "redeem" },
+  { text: "Tư vấn điện thoại tầm 10 đến 15 triệu", icon: "smartphone" },
   { text: "Chính sách đổi trả ra sao?", icon: "shield" },
   { text: "Tìm sản phẩm đang giảm giá", icon: "local_offer" },
   { text: "Yêu cầu gặp nhân viên trực tuyến", icon: "support_agent" }

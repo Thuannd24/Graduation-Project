@@ -140,6 +140,42 @@ def _shopping_override(intent: str, message: str) -> str:
     return intent
 
 
+def _resolve_followup_query(user_message: str, chat_history: List[Dict[str, Any]]) -> str:
+    """Kế thừa chủ thể (sản phẩm/danh mục) từ các lượt trước nếu câu hiện tại là câu hỏi nối tiếp thiếu chủ ngữ."""
+    if not chat_history:
+        return user_message
+    plain = strip_diacritics(user_message.lower())
+    followup_markers = (
+        "con do", "may do", "cai do", "chiec do", "san pham do", "con nay", "may nay",
+        "con hang", "het hang", "ton kho", "gia bao nhieu", "bao nhieu", "re nhat", "dat nhat",
+        "mau nao", "cau hinh", "bao hanh",
+    )
+    if not any(m in plain for m in followup_markers):
+        return user_message
+
+    # Nếu câu hiện tại đã nêu rõ tên hãng/danh mục thì không cần ghép thêm
+    explicit_entities = (
+        "iphone", "samsung", "xiaomi", "oppo", "honor", "nubia", "asus", "acer", "dell",
+        "lenovo", "macbook", "dien thoai", "laptop", "tai nghe", "man hinh", "tivi", "dong ho",
+    )
+    if any(ent in plain for ent in explicit_entities):
+        return user_message
+
+    is_extremum = any(k in plain for k in ("re nhat", "dat nhat", "cao nhat", "thap nhat"))
+
+    # Lấy câu user gần nhất có nội dung tìm kiếm sản phẩm hoặc tên sản phẩm từ metadata bot
+    for item in reversed(chat_history[-6:]):
+        if not is_extremum and item.get("role") == "bot":
+            meta_products = (item.get("metadata") or {}).get("product_names")
+            if meta_products:
+                return f"{meta_products[0]} {user_message}"
+        if item.get("role") == "user":
+            prev = (item.get("content") or "").strip()
+            if prev and prev != user_message:
+                return f"{prev} {user_message}"
+    return user_message
+
+
 def _reply(
     session_id: str, intent: str, message: str,
     products: Optional[List[Dict[str, Any]]] = None,
@@ -149,7 +185,13 @@ def _reply(
     escalate = intent in ESCALATING_INTENTS or handoff_reason is not None
     if handoff_reason:
         message += HANDOFF_NOTE
-    memory_manager_service.add_message(session_id=session_id, role="bot", content=message)
+    product_names = [p.get("name") for p in (products or []) if p.get("name")]
+    memory_manager_service.add_message(
+        session_id=session_id,
+        role="bot",
+        content=message,
+        metadata={"product_names": product_names} if product_names else None,
+    )
     response = {
         "message": message,
         "intent": "escalate" if escalate else intent,
@@ -227,14 +269,15 @@ def handle_chat_message(
         citation_titles = []
 
         if intent in ["product_search", "price_inquiry"]:
+            search_query = _resolve_followup_query(user_message, chat_history)
             price_range = parse_price_range(user_message)
             if price_range is not None:
                 # "tai nghe dưới 500 nghìn": tìm theo loại SP rồi lọc ĐÚNG khoảng giá (trước đây tìm theo
                 # chữ số "500" và ra laptop 10–25 triệu).
-                items, note = product_rag_service.retrieve_in_price_range(user_message, price_range)
+                items, note = product_rag_service.retrieve_in_price_range(search_query, price_range)
                 retrieved_context_str = product_rag_service.format_context_string(items, note)
             else:
-                items = product_rag_service.retrieve_context(user_message)
+                items = product_rag_service.retrieve_context(search_query)
                 retrieved_context_str = product_rag_service.format_context_string(items)
         elif intent == "policy_faq":
             items = policy_rag_service.retrieve(user_message)

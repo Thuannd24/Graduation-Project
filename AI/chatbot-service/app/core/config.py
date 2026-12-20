@@ -41,6 +41,7 @@ class ChatbotSettings(BaseModel):
     ORDER_SERVICE_URL: str = os.getenv("ORDER_SERVICE_URL", "http://localhost:8082")
     USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8085")
     PROMOTION_SERVICE_URL: str = os.getenv("PROMOTION_SERVICE_URL", "http://localhost:8087")
+    INVENTORY_SERVICE_URL: str = os.getenv("INVENTORY_SERVICE_URL", "http://localhost:8094")
 
     # Escalation endpoint / webhook (Slack / Telegram / internal BE Zalo)
     ESCALATION_WEBHOOK_URL: str = os.getenv("ESCALATION_WEBHOOK_URL", "")

@@ -1,7 +1,9 @@
 import re
+import threading
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set, Tuple
 
 from app.core.config import chatbot_settings
 from app.services import llm_client
@@ -18,9 +20,18 @@ GREETING_MOCK_REPLY = (
     "tra đơn hàng hoặc giải đáp chính sách. Bạn cần hỗ trợ gì hôm nay? 😊"
 )
 
-# product-service's search is a plain "contains" match (no semantic/fuzzy matching), so the
-# full sentence a customer types ("Tìm laptop tầm trung") never matches any product name —
-# strip filler words down to the actual product/category/brand terms before querying.
+# Chuẩn hóa từ viết tắt / tiếng lóng / lỗi chính tả phổ biến của khách trước khi tách từ khóa.
+ALIAS_PATTERNS: List[Tuple[re.Pattern, str]] = [
+    (re.compile(r"\bip\b", re.IGNORECASE), "iphone"),
+    (re.compile(r"\bss\b", re.IGNORECASE), "samsung"),
+    (re.compile(r"\b(dt|đt)\b", re.IGNORECASE), "điện thoại"),
+    (re.compile(r"\b(lap\s*top|lap)\b", re.IGNORECASE), "laptop"),
+    (re.compile(r"\btws\b", re.IGNORECASE), "tai nghe"),
+    (re.compile(r"\bpdp\b", re.IGNORECASE), "pin dự phòng"),
+    (re.compile(r"\btv\b", re.IGNORECASE), "tivi"),
+    (re.compile(r"\bbl[uo]+t[o]+th\b", re.IGNORECASE), "bluetooth"),
+]
+
 SEARCH_STOPWORDS = {
     "tìm", "mua", "kiếm", "bán", "cho", "tôi", "xem", "có", "không", "giúp", "nhé", "ạ",
     "shop", "muốn", "cần", "sản", "phẩm", "hàng", "loại", "về", "tầm", "trung", "giá",
@@ -29,30 +40,56 @@ SEARCH_STOPWORDS = {
     "cấu", "hình", "chi", "tiết", "máy", "này", "kia", "đó", "hỏi", "tư", "vấn", "báo",
     "k", "ko", "kô", "khum", "nha", "ad", "admin", "ad ơi", "cho tôi",
     "màu", "chống", "nước", "còn", "sao", "the", "co", "khong", "the nao", "vay",
-    # Vietnamese function/discourse words: no product-identifying meaning, but long enough
-    # (>= 3 chars) to survive the length guard in the single-word fallback stages below —
-    # left unfiltered, product-service's search matches them against ordinary marketing
-    # copy ("chạy mượt", "tốt nhất", ...) and returns unrelated products (e.g. "poco thì
-    # sao" matched on the leftover "thì", never tried "poco" at all).
     "thì", "nhất", "hơn", "vẫn", "cũng", "rồi", "đang", "sẽ", "đã", "mà", "thế",
-    "kìa", "nhỉ", "nè", "ừ", "à", "chạy", "cái",
+    "kìa", "nhỉ", "nè", "ừ", "à", "chạy", "cái", "con", "nên", "chọn", "quà", "tặng", "bố", "mẹ",
+    "người", "lớn", "tuổi", "dễ", "dùng", "to", "nhỏ", "lớn", "hay", "mang", "đi", "lại",
+    "làm", "văn", "phòng", "đắt", "thấp", "nhiều", "bộ", "nhớ", "trong", "sp",
+    "ram", "rom", "dung", "lượng",
 }
 
-# Comparison markers/connectors checked on the diacritics-stripped, lowercased text —
-# stripping preserves character positions 1:1 (each accented char maps to exactly one
-# plain char), so an index found in the stripped copy slices correctly into the original.
 COMPARISON_MARKERS = ["so sanh", "cai nao", "nao hon", "nao tot hon", "hay hon", "ngon hon", " vs "]
 COMPARISON_CONNECTORS = [" vs ", " so voi ", " voi ", " va ", " hay ", " hoac "]
 
+NAME_CATEGORY_TERMS = [
+    "điện thoại", "pin dự phòng", "pin sạc", "ốp lưng", "bàn phím", "màn hình",
+    "tai nghe", "máy ảnh", "đồng hồ", "loa", "sạc", "cáp", "chuột",
+    "laptop", "macbook", "tivi", "ipad", "iphone", "airpods",
+]
+GIFT_TERMS = ["tai nghe", "loa", "sạc", "pin dự phòng", "ốp lưng", "đồng hồ", "chuột", "bàn phím"]
+GIFT_MARKERS = ["qua", "goi y", "sinh nhat", "tang ban", "tang nguoi"]
+PRICE_POOL_SIZE = 60
+PRICE_RESULT_LIMIT = 5
+CACHE_TTL_SECONDS = 300
+
+# Ánh xạ từ khóa danh mục (trên text không dấu) -> slug danh mục gốc trong product-service
+CATEGORY_SLUG_HINTS: List[Tuple[str, List[str]]] = [
+    ("dien-thoai", ["dien thoai", "smartphone", "di dong", "iphone", "ipad", "tablet", "may tinh bang"]),
+    ("laptop", ["laptop", "macbook", "may tinh xach tay", "mang di lai", "di chuyen", "gon nhe"]),
+    ("tai-nghe", ["tai nghe", "loa", "mic", "am thanh", "airpods"]),
+    ("dong-ho", ["dong ho", "smartwatch", "camera"]),
+    ("phu-kien", ["phu kien", "pin du phong", "pin sac", "op lung", "ban phim", "chuot", "cap sac", "cu sac"]),
+    ("man-hinh", ["man hinh", "pc", "may tinh de ban", "may in"]),
+    ("tivi", ["tivi", "smart tv"]),
+]
+
+
+def _strip_diacritics(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text)
+    without_marks = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+    return without_marks.replace("đ", "d").replace("Đ", "D")
+
+
+SEARCH_STOPWORDS_STRIPPED = {_strip_diacritics(w) for w in SEARCH_STOPWORDS}
+
+
+def expand_aliases(text: str) -> str:
+    expanded = text
+    for pattern, repl in ALIAS_PATTERNS:
+        expanded = pattern.sub(repl, expanded)
+    return expanded
+
 
 def _split_comparison(query: str) -> Optional[tuple]:
-    """
-    "so sánh X vs Y" / "X voi Y cai nao hon" name two different products in one sentence.
-    Searching the whole sentence as one query lets the two names compete for relevance in
-    product-service's ranking, and one of them silently drops out of the top results even
-    though it exists in the catalog. Splits on the first recognized connector so each side
-    can be searched independently; returns None when no comparison is detected.
-    """
     stripped = _strip_diacritics(query.lower())
     if not any(marker in stripped for marker in COMPARISON_MARKERS):
         return None
@@ -66,48 +103,28 @@ def _split_comparison(query: str) -> Optional[tuple]:
     return None
 
 
-def _strip_diacritics(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text)
-    without_marks = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
-    return without_marks.replace("đ", "d").replace("Đ", "D")
-
-
-# Customers often type without diacritics ("may" instead of "máy") — match stopwords by
-# their diacritics-stripped form too, or unaccented filler words survive into the search
-# query and produce noisy/irrelevant catalog matches.
-SEARCH_STOPWORDS_STRIPPED = {_strip_diacritics(w) for w in SEARCH_STOPWORDS}
-
-
 def _extract_search_keywords(text: str) -> str:
-    # Normalize 'flip 6' -> 'flip6', 'fold 6' -> 'fold6', 's 24' -> 's24' — ONLY for the
-    # Samsung-style model codes that are genuinely written with no space in the catalog's
-    # real product names. "ip"/"iphone"/"note"/"mi"/"redmi"/"pad"/"tab" used to be in this
-    # list too, but Apple/Xiaomi write those WITH a space ("iPhone 16", "Redmi Note 14") —
-    # concatenating them produced "iphone16"/"note14", which never matched anything and
-    # made iPhone/Redmi Note/iPad search silently return empty even for a perfectly typed
-    # query.
-    normalized = re.sub(r'\b(flip|fold|s|a|m)\s+(\d+)\b', r'\1\2', text, flags=re.IGNORECASE)
-    # Strip stopwords and punctuation
+    expanded = expand_aliases(text)
+    normalized = re.sub(r'\b(flip|fold|s|a|m)\s+(\d+)\b', r'\1\2', expanded, flags=re.IGNORECASE)
     cleaned = re.sub(r'[^\w\s]', ' ', normalized.lower())
     words = [
         w for w in cleaned.split()
         if w not in SEARCH_STOPWORDS and _strip_diacritics(w) not in SEARCH_STOPWORDS_STRIPPED and len(w) > 0
     ]
-    # If every single word was filtered out, the message carried no identifiable product
-    # term at all (e.g. "sản phẩm nào bán chạy nhất" — nothing names an actual product).
-    # Falling back to the raw, unfiltered text here would search on stopwords we just
-    # spent this whole function removing, in exactly the message least likely to name a
-    # real product — better to search nothing and let the caller show "not found".
     return " ".join(words)
 
 
+def _detect_price_sort(query: str) -> Optional[str]:
+    """Nhận diện câu hỏi cực trị: 'rẻ nhất' / 'đắt nhất'."""
+    plain = _strip_diacritics(query.lower())
+    if any(k in plain for k in ("re nhat", "thap nhat", "it tien nhat", "gia mem nhat")):
+        return "asc"
+    if any(k in plain for k in ("dat nhat", "cao nhat", "mac nhat", "xin nhat")):
+        return "desc"
+    return None
+
+
 def _mock_reply_from_context(system_prompt: str) -> Optional[str]:
-    """
-    Without a DEEPSEEK_API_KEY, there is no real LLM to read the retrieved context and
-    write an answer — so instead of a generic canned reply (misleading when context
-    IS available), surface the top retrieved chunk directly. Only used as a fallback;
-    a real LLM call always takes priority when DEEPSEEK_API_KEY is set.
-    """
     match = CONTEXT_BLOCK_RE.search(system_prompt)
     if not match:
         return None
@@ -118,7 +135,6 @@ def _mock_reply_from_context(system_prompt: str) -> Optional[str]:
     first_entry = context.split("\n\n")[0]
     lines = first_entry.split("\n", 1)
     body = (lines[1] if len(lines) > 1 else lines[0]).strip()
-    # Source .md files use **bold**/`code` — strip it, the chat widget renders plain text only.
     body = re.sub(r"\*\*(.+?)\*\*", r"\1", body)
     body = body.replace("**", "").replace("`", "")
     if len(body) > 400:
@@ -126,22 +142,7 @@ def _mock_reply_from_context(system_prompt: str) -> Optional[str]:
     return f"Theo thông tin ArecoX tra được: {body}"
 
 
-# Loại sản phẩm mà TÊN sản phẩm thật sự chứa (dùng để lọc kết quả: search của product-service khớp cả MÔ TẢ,
-# nên "tai nghe" trả về cả pin dự phòng có câu "sạc được tai nghe"). Thứ tự: cụm dài trước.
-NAME_CATEGORY_TERMS = [
-    "pin dự phòng", "pin sạc", "ốp lưng", "bàn phím", "màn hình", "tai nghe", "máy ảnh", "đồng hồ",
-    "loa", "sạc", "cáp", "chuột", "laptop", "macbook", "tivi", "ipad", "iphone", "airpods",
-]
-# "Quà tặng"/không nêu loại SP + có khoảng giá: tìm trong các nhóm phụ kiện/quà phổ biến.
-GIFT_TERMS = ["tai nghe", "loa", "sạc", "pin dự phòng", "ốp lưng", "đồng hồ", "chuột", "bàn phím"]
-GIFT_MARKERS = ["qua", "goi y", "sinh nhat", "tang ban", "tang nguoi"]
-PRICE_POOL_SIZE = 60
-PRICE_RESULT_LIMIT = 5
-
-
 def _name_has(term: str, name: str) -> bool:
-    """Mọi từ của loại SP đều có trong tên (theo từ, không theo chuỗi con): "pin dự phòng" khớp
-    "Pin sạc dự phòng Aukey", "sạc" không khớp "sạch"."""
     name_words = set(re.findall(r"\w+", _strip_diacritics(name.lower())))
     return all(w in name_words for w in _strip_diacritics(term.lower()).split())
 
@@ -149,7 +150,7 @@ def _name_has(term: str, name: str) -> bool:
 def _price_of(item: Dict[str, Any]) -> Optional[float]:
     for key in ("effectivePrice", "salePrice", "price"):
         value = item.get(key)
-        if isinstance(value, (int, float)):
+        if isinstance(value, (int, float)) and value > 0:
             return float(value)
     return None
 
@@ -160,21 +161,147 @@ def _vnd(value: float) -> str:
 
 class ProductRagService:
     """
-    RAG over the live product catalog: turns a free-form customer message into a
-    product-service keyword search, then formats the hits into an LLM context block.
-    Counterpart to app.services.rag.policy_rag.PolicyRagService, which does the same
-    job for the static policy documents instead of live product data.
+    RAG over the live product catalog with alias expansion, category-aware filtering,
+    price-extremum sorting, full-catalog fallback cache, and live inventory lookup.
     """
 
+    def __init__(self) -> None:
+        self._cache_lock = threading.Lock()
+        self._catalog_cache: List[Dict[str, Any]] = []
+        self._catalog_cached_at: float = 0.0
+        self._category_ids_by_slug: Dict[str, Set[str]] = {}
+        self._category_cached_at: float = 0.0
+
+    def _get_category_map(self) -> Dict[str, Set[str]]:
+        now = time.time()
+        if self._category_ids_by_slug and (now - self._category_cached_at) < CACHE_TTL_SECONDS:
+            return self._category_ids_by_slug
+
+        with self._cache_lock:
+            if self._category_ids_by_slug and (time.time() - self._category_cached_at) < CACHE_TTL_SECONDS:
+                return self._category_ids_by_slug
+            try:
+                url = f"{chatbot_settings.PRODUCT_SERVICE_URL}/api/v1/public/categories/tree"
+                resp = requests.get(url, timeout=3)
+                resp.raise_for_status()
+                tree = resp.json().get("data") or []
+                mapping: Dict[str, Set[str]] = {}
+
+                def _collect_ids(node: Dict[str, Any]) -> Set[str]:
+                    ids = {str(node["id"])} if node.get("id") is not None else set()
+                    for child in node.get("children") or []:
+                        ids |= _collect_ids(child)
+                    return ids
+
+                for root in tree:
+                    slug = (root.get("slug") or "").lower()
+                    if slug:
+                        mapping[slug] = _collect_ids(root)
+                    for child in root.get("children") or []:
+                        cslug = (child.get("slug") or "").lower()
+                        if cslug:
+                            mapping.setdefault(cslug, set()).update(_collect_ids(child))
+
+                if mapping:
+                    self._category_ids_by_slug = mapping
+                    self._category_cached_at = time.time()
+            except Exception as e:
+                logger.warning(f"Failed to load category tree: {e}")
+        return self._category_ids_by_slug
+
+    def _get_catalog_pool(self) -> List[Dict[str, Any]]:
+        now = time.time()
+        if self._catalog_cache and (now - self._catalog_cached_at) < CACHE_TTL_SECONDS:
+            return self._catalog_cache
+
+        with self._cache_lock:
+            if self._catalog_cache and (time.time() - self._catalog_cached_at) < CACHE_TTL_SECONDS:
+                return self._catalog_cache
+            try:
+                url = f"{chatbot_settings.PRODUCT_SERVICE_URL}/api/v1/public/products/search"
+                resp = requests.get(url, params={"q": "", "page": 0, "size": 1500}, timeout=5)
+                resp.raise_for_status()
+                items = resp.json().get("data", {}).get("content", [])
+                if items:
+                    self._catalog_cache = items
+                    self._catalog_cached_at = time.time()
+                    logger.info(f"Cached {len(items)} active products for chatbot RAG.")
+            except Exception as e:
+                logger.warning(f"Failed to refresh catalog cache: {e}")
+        return self._catalog_cache
+
+    def _detect_target_category_slug(self, query: str) -> Optional[str]:
+        plain = _strip_diacritics(expand_aliases(query).lower())
+        # Nếu câu đã nêu rõ "điện thoại" hoặc "laptop", ưu tiên tuyệt đối (tránh "màn to" khớp nhầm "man-hinh")
+        if any(k in plain for k in ("dien thoai", "smartphone", "iphone", "di dong")):
+            return "dien-thoai"
+        if any(k in plain for k in ("laptop", "macbook", "mang di lai", "di chuyen", "gon nhe")):
+            return "laptop"
+        for slug, markers in CATEGORY_SLUG_HINTS:
+            if any(m in plain for m in markers):
+                return slug
+        return None
+
+    def _filter_by_category_slug(self, items: List[Dict[str, Any]], slug: Optional[str]) -> List[Dict[str, Any]]:
+        if not slug:
+            return items
+        cat_map = self._get_category_map()
+        allowed_ids = cat_map.get(slug)
+        if not allowed_ids:
+            return items
+        filtered = [it for it in items if str(it.get("categoryId") or "") in allowed_ids]
+        return filtered
+
+    def _search_catalog_pool(self, query: str, slug: Optional[str] = None, limit: int = 5) -> List[Dict[str, Any]]:
+        pool = self._get_catalog_pool()
+        if not pool:
+            return []
+        if slug:
+            pool = self._filter_by_category_slug(pool, slug)
+
+        keywords = _extract_search_keywords(query)
+        tokens = [t for t in _strip_diacritics(keywords).split() if t not in {"dien", "thoai"}]
+        # Bỏ bớt từ khóa chỉ định danh mục chung nếu đã lọc theo slug
+        if slug == "dien-thoai":
+            tokens = [t for t in tokens if t not in {"dien", "thoai", "smartphone"}]
+        elif slug == "laptop":
+            tokens = [t for t in tokens if t not in {"laptop", "van", "phong"}]
+
+        if not tokens:
+            # Không có từ khóa lọc thêm -> ưu tiên sản phẩm bán chạy / rating cao
+            ranked = sorted(
+                pool,
+                key=lambda c: (-(c.get("salesCount") or 0), -(c.get("ratingAvg") or 0), _price_of(c) or 0),
+            )
+            return ranked[:limit]
+
+        scored: List[Tuple[int, Dict[str, Any]]] = []
+        for item in pool:
+            name_plain = _strip_diacritics((item.get("name") or "").lower())
+            brand_plain = _strip_diacritics((item.get("brand") or "").lower())
+            desc_plain = _strip_diacritics((item.get("description") or "").lower())
+            score = 0
+            matched_all_name_or_brand = True
+            for tok in tokens:
+                if tok in name_plain:
+                    score += 5
+                elif tok in brand_plain:
+                    score += 4
+                elif tok in desc_plain:
+                    score += 1
+                else:
+                    matched_all_name_or_brand = False
+            if score > 0:
+                if matched_all_name_or_brand:
+                    score += 10
+                scored.append((score, item))
+
+        scored.sort(key=lambda pair: (-pair[0], -(pair[1].get("salesCount") or 0), _price_of(pair[1]) or 0))
+        return [item for _, item in scored[:limit]]
+
     def retrieve_context(self, query: str) -> List[Dict[str, Any]]:
-        """
-        Calls product-service's real keyword search for real catalog items. A "so sánh X
-        vs Y" message names two different products in one sentence — searching the whole
-        sentence as a single query lets the two names compete for relevance and one of
-        them (often whichever comes first) silently loses, making a real catalog item look
-        missing. Detected comparisons are split and searched independently instead.
-        """
-        halves = _split_comparison(query)
+        expanded_query = expand_aliases(query)
+        halves = _split_comparison(expanded_query)
         if halves:
             left, right = halves
             merged: List[Dict[str, Any]] = []
@@ -185,32 +312,46 @@ class ProductRagService:
                         seen_ids.add(item.get("id"))
                         merged.append(item)
             if merged:
-                return self._attach_specs(merged)
-            # Neither half matched anything on its own — fall through to a normal
-            # whole-query search rather than returning nothing.
+                return self._attach_specs_and_stock(merged)
 
-        return self._attach_specs(self._search_one(query))
+        target_slug = self._detect_target_category_slug(expanded_query)
+        sort_dir = _detect_price_sort(expanded_query)
 
-    def _attach_specs(self, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """
-        The search endpoint only returns a marketing `description` string — no structured
-        spec table (RAM, CPU, camera, battery...), even though that data exists and is
-        shown on the storefront's product page. Without this, a question naming an exact
-        spec (e.g. "camera sau của Xiaomi Redmi A7") always came back "chưa có thông tin"
-        even when the product itself was found, because the specs were never fetched in
-        the first place. Attaches each item's `attributes` map from the detail endpoint
-        (GET /api/v1/public/products/{id} — public, no auth) under "_specs".
+        # 1. Xử lý câu hỏi cực trị ("đắt nhất" / "rẻ nhất")
+        if sort_dir is not None:
+            pool = self._get_catalog_pool()
+            if target_slug:
+                pool = self._filter_by_category_slug(pool, target_slug)
+            priced = [c for c in pool if _price_of(c) is not None]
+            priced.sort(key=lambda c: _price_of(c), reverse=(sort_dir == "desc"))
+            if priced:
+                return self._attach_specs_and_stock(priced[:5])
 
-        Fetched CONCURRENTLY, not one-by-one: this is called for up to 5 items, and the
-        gateway enforces a hard 30s budget for the whole chat request (see BE/api-gateway
-        application.yml ai-engine-cb timelimiter) shared with 2 sequential DeepSeek calls
-        elsewhere in the same request — 5 sequential detail calls at up to 3s each could
-        alone burn half that budget for no reason, since the calls don't depend on each
-        other.
-        """
+        # 2. Tìm kiếm qua product-service, nhưng lọc chuẩn theo danh mục mục tiêu nếu có
+        items = self._search_one(expanded_query, size=15)
+        if target_slug:
+            cat_filtered = self._filter_by_category_slug(items, target_slug)
+            if cat_filtered:
+                items = cat_filtered[:5]
+            else:
+                # Bị bẫy từ khóa phụ (VD: "điện thoại màn to" trả ra Màn hình) -> tìm lại trên catalog đúng danh mục
+                items = self._search_catalog_pool(expanded_query, slug=target_slug, limit=5)
+        else:
+            items = items[:5]
+
+        # 3. Fallback qua catalog cache nếu keyword search không ra (VD: thiếu dấu / ghép từ)
+        if not items:
+            items = self._search_catalog_pool(expanded_query, slug=target_slug, limit=5)
+
+        return self._attach_specs_and_stock(items)
+
+    def _attach_specs_and_stock(self, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not items:
+            return items
+
         url_template = f"{chatbot_settings.PRODUCT_SERVICE_URL}/api/v1/public/products/{{}}"
 
-        def _fetch(item: Dict[str, Any]) -> None:
+        def _fetch_spec(item: Dict[str, Any]) -> None:
             product_id = item.get("id")
             if product_id is None:
                 item["_specs"] = {}
@@ -224,29 +365,66 @@ class ProductRagService:
                 logger.warning(f"Failed to fetch specs for product {product_id}: {e}")
                 item["_specs"] = {}
 
-        if items:
-            with ThreadPoolExecutor(max_workers=len(items)) as pool:
-                list(pool.map(_fetch, items))
+        def _fetch_batch_stock() -> Dict[int, int]:
+            ids = [str(it["id"]) for it in items if it.get("id") is not None]
+            if not ids:
+                return {}
+            try:
+                inv_url = f"{chatbot_settings.INVENTORY_SERVICE_URL}/api/v1/inventories/batch"
+                resp = requests.get(inv_url, params={"productIds": ",".join(ids)}, timeout=2)
+                resp.raise_for_status()
+                rows = resp.json().get("data") or []
+                totals: Dict[int, int] = {}
+                for row in rows:
+                    pid = row.get("productId")
+                    qty = row.get("quantity") or 0
+                    if pid is not None:
+                        totals[int(pid)] = totals.get(int(pid), 0) + int(qty)
+                return totals
+            except Exception as e:
+                logger.warning(f"Failed to fetch batch stock: {e}")
+                return {}
+
+        with ThreadPoolExecutor(max_workers=len(items) + 1) as pool:
+            stock_future = pool.submit(_fetch_batch_stock)
+            list(pool.map(_fetch_spec, items))
+            stock_map = stock_future.result()
+
+        for item in items:
+            pid = item.get("id")
+            if pid is not None and int(pid) in stock_map:
+                item["_stock"] = stock_map[int(pid)]
+
         return items
 
     def retrieve_in_price_range(self, query: str, price_range: PriceRange) -> tuple:
-        """Tìm theo LOẠI sản phẩm trong câu rồi lọc đúng khoảng giá. Trả (items, ghi_chú_cho_context).
-
-        - Có loại SP nêu tên ("tai nghe") -> tìm loại đó, chỉ giữ SP có tên chứa đúng loại đó.
-        - Không nêu loại ("gợi ý quà tặng dưới 500 nghìn") -> tìm trong các nhóm quà/phụ kiện phổ biến.
-        - Không có SP nào trong khoảng giá -> KHÔNG bịa: trả vài SP gần khoảng giá nhất và ghi rõ trong
-          context là ngoài khoảng giá, để câu trả lời nói thật "chưa có tai nghe dưới 500.000đ".
-        """
-        rest = remove_price_phrases(query)
+        expanded = expand_aliases(query)
+        rest = remove_price_phrases(expanded)
         rest_plain = _strip_diacritics(rest.lower())
+
+        target_slug = self._detect_target_category_slug(rest)
         terms = [t for t in NAME_CATEGORY_TERMS if _strip_diacritics(t) in rest_plain]
-        # bỏ cụm con đã nằm trong cụm dài hơn ("sạc" trong "pin sạc")
         terms = [t for t in terms if not any(t != o and _strip_diacritics(t) in _strip_diacritics(o) for o in terms)]
         keywords = _extract_search_keywords(rest)
-        gift = not terms and (not keywords or any(m in rest_plain for m in GIFT_MARKERS))
+        gift = not terms and not target_slug and (not keywords or any(m in rest_plain for m in GIFT_MARKERS))
 
+        # Lấy pool đầy đủ từ catalog cache để đảm bảo không sót sản phẩm (VD: HONOR/OPPO không chứa chữ "Điện thoại" trong tên)
+        catalog_pool = self._get_catalog_pool()
         candidates: Dict[Any, Dict[str, Any]] = {}
-        if terms or gift:
+
+        if catalog_pool:
+            pool_filtered = self._filter_by_category_slug(catalog_pool, target_slug) if target_slug else catalog_pool
+            extra_tokens = [] if gift else [
+                t for t in _strip_diacritics(keywords).split()
+                if t not in {"dien", "thoai", "smartphone", "laptop"}
+            ]
+            for item in pool_filtered:
+                if extra_tokens:
+                    haystack = _strip_diacritics(f"{item.get('name', '')} {item.get('brand', '')}".lower())
+                    if not all(tok in haystack for tok in extra_tokens):
+                        continue
+                candidates[item.get("id")] = item
+        elif terms or gift:
             for term in terms or GIFT_TERMS:
                 for item in self._search_one(term, size=PRICE_POOL_SIZE):
                     if _name_has(term, item.get("name") or ""):
@@ -258,11 +436,12 @@ class ProductRagService:
         pool = [c for c in candidates.values() if _price_of(c) is not None]
         in_range = [c for c in pool if price_range.contains(_price_of(c))]
         label = ", ".join(terms) if terms else ("quà tặng/phụ kiện" if gift else (keywords or "sản phẩm"))
+
         if in_range:
             in_range.sort(key=lambda c: (-(c.get("ratingAvg") or 0), -(c.get("salesCount") or 0), _price_of(c)))
             picked = self._diverse(in_range, PRICE_RESULT_LIMIT, by_term=terms or (GIFT_TERMS if gift else []))
             note = f"Các sản phẩm ({label}) có giá {price_range.describe()} đang bán tại ArecoX:"
-            return self._attach_specs(picked), note
+            return self._attach_specs_and_stock(picked), note
 
         def distance(c):
             price = _price_of(c)
@@ -279,11 +458,10 @@ class ProductRagService:
             f"KHÔNG có sản phẩm ({label}) nào có giá {price_range.describe()} trong kho. "
             f"Phải nói rõ điều này với khách. Các sản phẩm GẦN khoảng giá nhất (NGOÀI khoảng giá, chỉ để tham khảo):"
         )
-        return nearest, note
+        return self._attach_specs_and_stock(nearest), note
 
     @staticmethod
     def _diverse(items: List[Dict[str, Any]], limit: int, by_term: List[str]) -> List[Dict[str, Any]]:
-        """Xen kẽ các loại SP (vd quà tặng: không trả 5 cái ốp lưng liền nhau)."""
         if len(by_term) <= 1:
             return items[:limit]
         buckets: Dict[str, List[Dict[str, Any]]] = {}
@@ -306,9 +484,6 @@ class ProductRagService:
             if not q or not q.strip():
                 return []
             try:
-                # 3s, not 5s: product-service is same-network — a normal reply is <1s, and
-                # up to 5 fallback stages can run per call, so a generous per-call timeout
-                # multiplies into a large chunk of the gateway's 30s budget for nothing.
                 resp = requests.get(url, params={"q": q.strip(), "page": 0, "size": size}, timeout=3)
                 resp.raise_for_status()
                 return resp.json().get("data", {}).get("content", [])
@@ -316,12 +491,10 @@ class ProductRagService:
                 logger.warning(f"Product search failed for '{q}': {e}")
                 return []
 
-        # 1. Direct search with all cleaned keywords
         items = _do_search(keywords, size)
         if items:
             return items
 
-        # 2. Search without spec suffixes (e.g. strip '12gb', '512gb', '256gb', '8gb', '5g')
         no_specs = re.sub(r'\b(\d+gb|\d+tb|5g|4g|lte)\b', '', keywords, flags=re.IGNORECASE).strip()
         no_specs = re.sub(r'\s+', ' ', no_specs)
         if no_specs and no_specs != keywords:
@@ -329,7 +502,6 @@ class ProductRagService:
             if items:
                 return items
 
-        # 3. Search for model identifier token if present (e.g. 'flip6', 'fold6', 's24', 's25', '16 pro')
         words = keywords.split()
         model_tokens = [w for w in words if any(c.isdigit() for c in w) or w in {"flip", "fold", "ultra", "plus", "pro", "max", "air"}]
         if model_tokens:
@@ -338,21 +510,15 @@ class ProductRagService:
             if items:
                 return items
 
-        # 4. Fallback: try searching by specific individual words from right to left (more
-        # specific first). Words shorter than 3 chars are almost always noise (chat slang
-        # abbreviations like "bn", "gi") rather than a real product/spec term, and a bare
-        # short word against a "contains" search tends to match unrelated catalog items.
         for w in reversed(words):
             if w in {"samsung", "apple", "xiaomi", "asus", "dell", "hp", "lenovo", "oppo"}:
-                continue # Skip generic brand name at this step
+                continue
             if len(w) < 3:
                 continue
             items = _do_search(w, size)
             if items:
                 return items
 
-        # 5. Last resort fallback: first word (covers a bare brand-name query, e.g. "samsung",
-        # which step 4 deliberately skips).
         if words and len(words[0]) >= 3:
             return _do_search(words[0], size)
 
@@ -366,13 +532,20 @@ class ProductRagService:
         for idx, item in enumerate(items):
             price = item.get("effectivePrice") or item.get("price")
             desc = item.get("description") or ""
-            # Strip HTML tags and limit length
             clean_desc = re.sub(r'<[^>]+>', ' ', desc).strip()
             clean_desc = re.sub(r'\s+', ' ', clean_desc)
             if len(clean_desc) > 350:
                 clean_desc = clean_desc[:350] + "..."
 
-            line = f"{idx+1}. Tên: {item.get('name')}, Hãng: {item.get('brand')}, Giá: {price:,.0f}đ" if isinstance(price, (int, float)) else f"{idx+1}. Tên: {item.get('name')}, Hãng: {item.get('brand')}, Giá: {price}đ"
+            line = (
+                f"{idx+1}. Tên: {item.get('name')}, Hãng: {item.get('brand')}, Giá: {price:,.0f}đ"
+                if isinstance(price, (int, float))
+                else f"{idx+1}. Tên: {item.get('name')}, Hãng: {item.get('brand')}, Giá: {price}đ"
+            )
+
+            stock = item.get("_stock")
+            if isinstance(stock, int):
+                line += f", Tồn kho: {'Còn hàng (' + str(stock) + ' sản phẩm)' if stock > 0 else 'Tạm hết hàng (0)'}"
 
             specs = item.get("_specs") or {}
             if specs:
@@ -390,12 +563,6 @@ class ProductRagService:
     def generate_reply(
         self, system_prompt: str, chat_history: List[Dict[str, Any]], current_message: str
     ) -> str:
-        """
-        Generates the chat reply via llm_client (DeepSeek). Falls back to a context-aware
-        mock reply if no provider is configured or the call fails (quota, network, ...) —
-        the endpoint always returns plain text, there is no real token-by-token streaming
-        (the frontend calls this as a normal JSON POST, not SSE/EventSource).
-        """
         try:
             text = llm_client.generate_text(system_prompt, chat_history, current_message)
             if text:
