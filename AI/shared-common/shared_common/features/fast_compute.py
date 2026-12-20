@@ -1,4 +1,12 @@
-"""Bản pandas-trong-RAM của `rfm.py` + `behavior.py`, dùng cho PHỤC VỤ THẬT (live scoring) thay vì
+"""TÓM TẮT
+- Vai trò: tính 11 feature churn bằng pandas trong RAM, cùng công thức với rfm.py + behavior.py
+  nhưng nhanh hơn nhiều. Dùng ở luồng B (chạy thật mỗi giờ).
+- Đầu vào: kết nối DB (đọc thô toàn bộ `orders` + `user_events` một lần) + mốc `as_of`.
+- Đầu ra: DataFrame index user_id, đúng 11 cột `FEATURE_COLUMNS`, không NaN.
+- Ai gọi: `feature_store.refresh` (gọi từ `risk_scheduler._compute_selection` mỗi lần quét, và
+  `risk_scoring.predict` khi bảng feature còn rỗng).
+
+Bản pandas-trong-RAM của `rfm.py` + `behavior.py`, dùng cho PHỤC VỤ THẬT (live scoring) thay vì
 chỉ cho thực nghiệm. Lý do: `build_feature_matrix()` gốc (SQL tổng hợp `GROUP BY user_id`,
 `COUNT(DISTINCT category_id)`...) đo được mất 25-40+ phút trên MariaDB/Docker/WSL2 với dữ liệu thật
 (7,3 triệu `user_events`) — xem docs/AI/churn-risk-log.md mục 2026-10-06. Thêm index không cứu
@@ -21,10 +29,12 @@ from sqlalchemy.engine import Engine
 
 from shared_common.features.assembler import FEATURE_COLUMNS
 
-RECENT_WINDOW_DAYS = 7
-ABANDON_WINDOW_DAYS = 30
-ABANDON_GRACE_HOURS = 24
+# 3 hằng số dưới phải bằng các DEFAULT_* trong behavior.py (cùng công thức).
+RECENT_WINDOW_DAYS = 7  # cửa sổ đếm lượt xem gần đây
+ABANDON_WINDOW_DAYS = 30  # cửa sổ cho bỏ giỏ / tỉ lệ xem->giỏ / số danh mục
+ABANDON_GRACE_HOURS = 24  # thêm giỏ mà 24h sau chưa có đơn -> tính là bỏ giỏ
 
+# Giống `defaults` trong assembler.py: 9999 = "chưa từng / rất lâu rồi", còn lại = 0.
 FEATURE_DEFAULTS = {
     "recency": 9999, "frequency": 0, "monetary": 0.0, "avg_order_value": 0.0,
     "cancel_rate": 0.0, "discount_dependency": 0.0, "recent_view_count": 0,
@@ -34,6 +44,8 @@ FEATURE_DEFAULTS = {
 
 
 def load_raw(engine: Engine) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Đọc thô 2 bảng `orders` và `user_events` vào RAM (1 lần), sắp theo user rồi theo thời gian.
+    Trả về `(orders, events)`."""
     with engine.connect() as conn:
         orders = pd.read_sql(
             "SELECT user_id, status, created_at, total_amount, coupon_code FROM orders", conn,
@@ -54,8 +66,8 @@ def load_raw(engine: Engine) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def rfm_features(orders: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
     """Nguyên văn rfm.py:fetch_order_features, tính trong pandas thay vì SQL."""
-    hist = orders[orders["created_at"] <= as_of]
-    delivered = hist[hist["status"] == "DELIVERED"]
+    hist = orders[orders["created_at"] <= as_of]  # mọi đơn tới as_of (= SQL thứ 2 của rfm.py)
+    delivered = hist[hist["status"] == "DELIVERED"]  # chỉ đơn đã giao (= SQL thứ 1 của rfm.py)
     # DATEDIFF(a,b) của MySQL trừ PHẦN NGÀY, bỏ qua giờ — normalize() cả 2 vế về nửa đêm để khớp
     # đúng ngữ nghĩa gốc.
     as_of_d = as_of.normalize()
@@ -83,7 +95,10 @@ def rfm_features(orders: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
 
 
 def _cart_abandon_count(cart_ev: pd.DataFrame, orders_by_user: dict[str, np.ndarray]) -> pd.Series:
-    """NOT EXISTS order với o.created_at BETWEEN event.created_at AND event.created_at + grace —
+    """Trả về Series True/False cùng index với `cart_ev`: True = lần thêm giỏ đó KHÔNG có đơn nào
+    trong 24h sau (bỏ giỏ).
+
+    NOT EXISTS order với o.created_at BETWEEN event.created_at AND event.created_at + grace —
     per sự kiện, tra theo đúng user (không giới hạn as_of cho phía orders, giữ nguyên hành vi SQL gốc).
 
     `grace` CỐ Ý là `np.timedelta64` (không phải `pd.Timedelta`) — `numpy.datetime64 + pd.Timedelta`
@@ -97,12 +112,13 @@ def _cart_abandon_count(cart_ev: pd.DataFrame, orders_by_user: dict[str, np.ndar
     times = cart_ev["created_at"].to_numpy()
     users = cart_ev["user_id"].to_numpy()
     for i in range(len(cart_ev)):
-        ot = orders_by_user.get(users[i])
-        if ot is None or ot.size == 0:
+        ot = orders_by_user.get(users[i])  # mảng thời điểm đặt đơn của user (đã sắp tăng dần)
+        if ot is None or ot.size == 0:  # user chưa có đơn nào -> chắc chắn bỏ giỏ
             abandoned[i] = True
             continue
         t0 = times[i]
         t1 = t0 + grace
+        # Tìm nhị phân số đơn nằm trong [t0, t1]: lo >= hi nghĩa là 0 đơn -> bỏ giỏ.
         lo = np.searchsorted(ot, t0, side="left")
         hi = np.searchsorted(ot, t1, side="right")
         abandoned[i] = lo >= hi
@@ -113,12 +129,15 @@ def behavior_features(orders: pd.DataFrame, events: pd.DataFrame, as_of: pd.Time
                       orders_by_user: dict[str, np.ndarray]) -> pd.DataFrame:
     """Nguyên văn behavior.py:fetch_behavior_features."""
     hist = events[events["created_at"] <= as_of]
+    # recent_view_count: lượt xem sản phẩm trong 7 ngày trước as_of.
     recent = hist[(hist["action_type"] == "VIEW_PRODUCT") & (hist["created_at"] >= as_of - pd.Timedelta(days=RECENT_WINDOW_DAYS))]
     recent_views = recent.groupby("user_id", observed=True).size().rename("recent_view_count")
 
+    # days_since_last_activity: số ngày từ sự kiện gần nhất (mọi loại) tới as_of.
     last_activity = hist.groupby("user_id", observed=True)["created_at"].max()
     last_activity = (as_of.normalize() - last_activity.dt.normalize()).dt.days.rename("days_since_last_activity")
 
+    # Các feature còn lại chỉ xét 30 ngày trước as_of.
     win = hist[hist["created_at"] >= as_of - pd.Timedelta(days=ABANDON_WINDOW_DAYS)]
     cart_mask = win["action_type"].isin(["ADD_TO_CART", "UPDATE_CART_QTY"])
     cart_win = win[cart_mask]
@@ -131,6 +150,7 @@ def behavior_features(orders: pd.DataFrame, events: pd.DataFrame, as_of: pd.Time
         .nunique().rename("category_diversity_viewed")
     )
 
+    # cart_abandon_count: số lần thêm giỏ trong 30 ngày mà 24h sau không có đơn.
     abandoned_mask = _cart_abandon_count(cart_win[["user_id", "created_at"]], orders_by_user)
     cart_abandon = cart_win[abandoned_mask].groupby("user_id", observed=True).size().rename("cart_abandon_count")
 
@@ -152,16 +172,20 @@ def compute_live_feature_matrix(engine: Engine, as_of: pd.Timestamp | None = Non
     """Tương đương `assembler.build_feature_matrix(engine, as_of=as_of)` nhưng tính bằng pandas —
     nhanh (vài giây thay vì 25-40+ phút) trên cùng một dữ liệu, cùng công thức, cùng default khi
     outer-join thiếu (đúng `assembler.py`)."""
+    # Bước 1: không truyền as_of -> lấy NOW() của DB làm mốc.
     if as_of is None:
         with engine.connect() as conn:
             as_of = pd.Timestamp(conn.exec_driver_sql("SELECT NOW()").scalar())
+    # Bước 2: đọc thô 2 bảng, dựng bảng tra "user -> các thời điểm đặt đơn" để tính bỏ giỏ.
     orders, events = load_raw(engine)
     orders_by_user: dict[str, np.ndarray] = {
         u: g["created_at"].sort_values().to_numpy() for u, g in orders.groupby("user_id")
     }
+    # Bước 3: tính 6 feature đơn hàng + 5 feature hành vi, ghép outer theo user_id.
     rfm = rfm_features(orders, as_of)
     beh = behavior_features(orders, events, as_of, orders_by_user)
     combined = rfm.join(beh, how="outer")
+    # Bước 4: đủ 11 cột, điền default cho ô trống, xếp đúng thứ tự FEATURE_COLUMNS.
     for c in FEATURE_COLUMNS:
         if c not in combined:
             combined[c] = 0.0

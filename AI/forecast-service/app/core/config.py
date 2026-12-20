@@ -15,7 +15,9 @@ class ForecastSettings(BaseModel):
     USER_SERVICE_URL: str = os.getenv("USER_SERVICE_URL", "http://localhost:8085")
 
     # Churn-risk scan (Phase 6) — xem docs/AI/churn-risk-implementation-plan.md
+    # Chu kỳ quét tự động (giờ) — risk_scheduler.start() đăng ký job theo giá trị này.
     RISK_SCAN_INTERVAL_HOURS: float = float(os.getenv("RISK_SCAN_INTERVAL_HOURS", "1"))
+    # Tầng 2: chỉ giữ khách có thêm giỏ trong N giờ gần nhất mà chưa đặt đơn (has_recent_abandoned_cart).
     RISK_ABANDON_GRACE_HOURS: int = int(os.getenv("RISK_ABANDON_GRACE_HOURS", "24"))
     # Ngưỡng xác suất churn. Bình thường KHÔNG đọc trực tiếp giá trị này — dùng
     # `risk_scoring.effective_threshold()`, hàm đó đọc ngưỡng đề xuất từ metadata của chính model đang

@@ -1,4 +1,12 @@
-"""Kafka consumer nạp hành vi thô (xem sản phẩm / thao tác giỏ hàng) vào Redis (real-time,
+"""TÓM TẮT (luồng B — thu thập dữ liệu đầu vào cho churn):
+- Vai trò: ghi hành vi khách (xem sản phẩm, thao tác giỏ, vi hành vi FE, đơn đã xác nhận) vào `user_events`.
+- Đầu vào: 4 topic Kafka: product-viewed-events, cart-updated-events, user-behavior-events, order-events.
+- Đầu ra: dòng mới trong bảng `user_events` (+ lịch sử xem/thêm giỏ trong Redis cho recs-service).
+- Liên quan churn: `user_events` là nguồn của đặc trưng hành vi (shared_common/features/behavior.py,
+  fast_compute.py) và của luật tầng 2 "bỏ giỏ trong 24h" (has_recent_abandoned_cart).
+- Ai gọi: app/main.py lifespan bật consumer khi service khởi động.
+
+Kafka consumer nạp hành vi thô (xem sản phẩm / thao tác giỏ hàng) vào Redis (real-time,
 phục vụ recs-service) và bảng `user_events` (lịch sử, phục vụ risk scoring — Phase 5/6).
 
 Chạy nền như 1 asyncio.Task song song với FastAPI (xem app/main.py lifespan), KHÔNG chặn request
@@ -63,7 +71,9 @@ HAS_SOURCE_COLUMN_SQL = text(
 def _parse_message(topic: str, payload: dict) -> dict | None:
     """Chuẩn hoá message từ 2 topic khác nhau về cùng 1 shape:
     {user_id, session_id, item_id, category_id, action_type, created_at}. Trả None nếu message
-    không hợp lệ/thiếu field bắt buộc."""
+    không hợp lệ/thiếu field bắt buộc.
+    Lưu ý: thực tế xử lý 3 topic (xem sản phẩm, giỏ hàng, vi hành vi FE) và shape có thêm `weight`,
+    `source`; order-events đi đường riêng `_handle_order_event`."""
     try:
         if topic == TOPIC_PRODUCT_VIEWED:
             return {
@@ -77,6 +87,8 @@ def _parse_message(topic: str, payload: dict) -> dict | None:
                 "created_at": payload["timestamp"],
             }
         if topic == TOPIC_CART_UPDATED:
+            # ADD_ITEM/UPDATE_QTY/REMOVE_ITEM/CLEAR_CART -> ADD_TO_CART/UPDATE_CART_QTY/... (contracts.py).
+            # Đặc trưng bỏ giỏ và luật tầng 2 churn chỉ đếm ADD_TO_CART + UPDATE_CART_QTY.
             action_type = CART_ACTION_MAP.get(payload.get("action"))
             if action_type is None:
                 logger.warning(f"Unknown cart action '{payload.get('action')}', skip message")
@@ -156,6 +168,8 @@ class BehaviorEventConsumer:
         logger.info("BehaviorEventConsumer stopped")
 
     async def _consume_loop(self):
+        """Đọc message liên tục. Xong mỗi message (kể cả khi lỗi) thì commit offset -> message lỗi
+        bị bỏ qua, không đọc lại."""
         try:
             async for msg in self._consumer:
                 try:
@@ -169,6 +183,7 @@ class BehaviorEventConsumer:
             pass
 
     async def _handle_message(self, topic: str, raw_value: bytes, kafka_timestamp_ms: int | None = None):
+        """Định tuyến 1 message: order-events -> `_handle_order_event`; còn lại -> chuẩn hoá rồi ghi Redis + DB."""
         payload = json.loads(raw_value.decode("utf-8"))
         if topic == TOPIC_ORDER_EVENTS:
             return self._handle_order_event(payload, kafka_timestamp_ms)
@@ -190,6 +205,7 @@ class BehaviorEventConsumer:
         self._write_to_db(event, created_at)
 
     def _write_to_redis(self, event: dict, created_at: datetime):
+        """Đẩy item vào danh sách lịch sử trong Redis — phục vụ recs-service, KHÔNG dùng cho churn."""
         if event["item_id"] is None:
             return  # CLEAR_CART không có item cụ thể để đưa vào chuỗi lịch sử
 
@@ -256,6 +272,7 @@ class BehaviorEventConsumer:
         return self._has_source
 
     def _write_to_db(self, event: dict, created_at: datetime):
+        """Ghi 1 dòng vào `user_events` — bảng mà đặc trưng hành vi churn và luật tầng 2 đọc."""
         engine = get_engine(shared_settings.DB_NAME)
         params = {
             "user_id": event["user_id"],

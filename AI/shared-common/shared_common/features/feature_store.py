@@ -1,4 +1,12 @@
-"""Feature store tối giản cho chấm điểm churn THẬT (serving), quyết định 2026-10-06 sau khi đo được
+"""TÓM TẮT
+- Vai trò: bảng `user_feature_vectors` lưu sẵn 11 feature của mọi user (1 lát cắt "hiện tại").
+  Luồng B: mỗi lần quét, `refresh()` tính lại rồi ghi đè; lúc chấm điểm, `load()` chỉ đọc bảng.
+- Đầu vào: kết nối DB. Đầu ra: `refresh` -> số user đã ghi; `load` -> DataFrame index user_id,
+  11 cột; `last_computed_at` -> thời điểm tính gần nhất.
+- Ai gọi: `risk_scheduler._compute_selection` (refresh), `risk_scoring.predict` (load, và refresh
+  nếu bảng rỗng), endpoint `/admin/analytics/segmentation` trong forecast.py (last_computed_at).
+
+Feature store tối giản cho chấm điểm churn THẬT (serving), quyết định 2026-10-06 sau khi đo được
 `build_feature_matrix()` gốc (SQL tổng hợp) mất 25-40+ phút trên dữ liệu REES46 thật — xem
 docs/AI/churn-risk-log.md mục 2026-10-06. Kiến trúc:
 
@@ -38,6 +46,7 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
 
 
 def ensure_table(engine: Engine) -> None:
+    """Tạo bảng nếu chưa có: user_id + 11 cột feature + computed_at (lúc tính)."""
     with engine.begin() as conn:
         conn.execute(text(_CREATE_TABLE_SQL))
 
@@ -46,11 +55,13 @@ def refresh(engine: Engine) -> int:
     """Tính lại TOÀN BỘ vector (pandas, vài giây) rồi thay thế nguyên bảng trong 1 transaction —
     reader đang đọc bảng cũ (REPEATABLE READ) sẽ không thấy trạng thái rỗng giữa chừng."""
     ensure_table(engine)
+    # Bước 1: tính feature của mọi user, mốc = giờ hiện tại của máy chạy forecast-service.
     as_of = pd.Timestamp.now()
     X = compute_live_feature_matrix(engine, as_of=as_of)
     rows = X.reset_index().rename(columns={"index": "user_id"})
     rows["computed_at"] = as_of
 
+    # Bước 2: xoá hết dữ liệu cũ rồi ghi bản mới, trong CÙNG 1 transaction.
     with engine.begin() as conn:
         conn.execute(text(f"DELETE FROM {TABLE}"))
         rows.to_sql(TABLE, conn, if_exists="append", index=False, method="multi", chunksize=5000)
@@ -70,6 +81,7 @@ def load(engine: Engine) -> pd.DataFrame:
 
 
 def last_computed_at(engine: Engine) -> pd.Timestamp | None:
+    """Trả về thời điểm `refresh()` gần nhất (None nếu bảng rỗng)."""
     ensure_table(engine)
     with engine.connect() as conn:
         val = conn.execute(text(f"SELECT MAX(computed_at) FROM {TABLE}")).scalar()

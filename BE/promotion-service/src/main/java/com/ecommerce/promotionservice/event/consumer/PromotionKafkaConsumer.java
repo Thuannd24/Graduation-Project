@@ -152,19 +152,24 @@ public class PromotionKafkaConsumer {
      */
     @KafkaListener(topics = "user-risk-events", groupId = "promotion-service-group")
     public void consumeUserRiskEvent(String message, Acknowledgment ack) {
+        // Tóm tắt: đọc JSON -> chép các trường cần dùng thành biến của quy trình BPMN -> kích hoạt mọi
+        // chiến dịch đang bật có trigger Nguy cơ rời bỏ (AI). Phía AI không biết gì về chiến dịch.
         log.info("[Promotion] user-risk-events: {}", message);
         try {
             JsonNode payload = objectMapper.readTree(message);
             String eventType = textOr(payload, "eventType", "");
+            // Chỉ xử lý ChurnRiskDetectedEvent; loại khác thì xác nhận đã đọc rồi bỏ qua.
             if (!"ChurnRiskDetectedEvent".equalsIgnoreCase(eventType)) {
                 ack.acknowledge();
                 return;
             }
 
+            // Biến cho quy trình BPMN: nhánh điều kiện của chiến dịch (vd ${churnProbability >= 0.6}) đọc từ đây.
             Map<String, Object> variables = new HashMap<>();
             putIfPresent(payload, variables, "userId");
-            putIfPresent(payload, variables, "segment");
+            putIfPresent(payload, variables, "segment"); // luôn là At Risk (AI đã lọc ở tầng 1)
             putIfPresent(payload, variables, "eventUniqueId");
+            // churnProbability: P ĐÃ hiệu chỉnh từ model AI (0..1).
             if (payload.has("churnProbability")) {
                 variables.put("churnProbability", payload.get("churnProbability").asDouble());
             }
@@ -187,7 +192,9 @@ public class PromotionKafkaConsumer {
                 variables.put("riskRank", payload.get("riskRank").asInt());
             }
 
+            // Tìm và chạy mọi chiến dịch đang bật có trigger ChurnRisk; không có chiến dịch nào thì bỏ qua.
             campaignTriggerService.triggerByEventType("Trigger_Event_ChurnRisk", variables);
+            // ack luôn chạy (kể cả khi không có chiến dịch / khi lỗi) -> sự kiện không được phát bù về sau.
             ack.acknowledge();
         } catch (Exception e) {
             log.error("Failed to process user-risk-events: {}", e.getMessage(), e);

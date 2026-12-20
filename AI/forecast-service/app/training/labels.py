@@ -1,7 +1,18 @@
-"""Sinh nhãn churn theo temporal split — dùng để huấn luyện classifier có giám sát (Phase 5).
+"""TÓM TẮT (luồng A — huấn luyện churn risk):
+- Vai trò: dán "đáp án" churn 0/1 cho từng user tại 1 mốc cắt, để Logistic Regression học có giám sát.
+- Đầu vào: danh sách user_id, mốc cắt `as_of`, độ dài cửa sổ nhãn, nguồn (`orders` | `activity`).
+- Đầu ra: dict {user_id: 0|1}, 1 = KHÔNG đặt đơn trong cửa sổ sau mốc cắt (= churn). Không lưu file.
+- Ai gọi: `train._build_training_panel()` (mỗi mốc cắt gọi 1 lần). Hằng `MIN_DELIVERED_ORDERS_FOR_CHURN`
+  còn được `risk_scheduler.py` (tầng 0) và `forecast.py` (endpoint phân khúc) import để lọc CÙNG dân số.
+- Lưu ý: model production đang chạy dùng nhãn v3 (60 ngày), không phải `LABEL_VERSION` v2 bên dưới
+  (xem khối CẢNH BÁO đầu train.py).
 
-Nhãn = 1 (churn) nếu user KHÔNG có bất kỳ hoạt động nào (đơn hàng HOẶC xem/thêm giỏ) trong
-khoảng (as_of, as_of + window_days] — tức "im lặng hoàn toàn" trong 30 ngày sau thời điểm cắt.
+Sinh nhãn churn theo temporal split — dùng để huấn luyện classifier có giám sát (Phase 5).
+
+Nhãn = 1 (churn) nếu user KHÔNG có hoạt động (theo `source`) trong khoảng (as_of, as_of + window_days].
+Production (`train.py`) truyền `source="orders"` (chỉ tính ĐẶT ĐƠN) và `window_days=LABEL_WINDOW_DAYS`
+(mặc định 120 ngày; thí nghiệm REES46 ghi đè thành 60). Giá trị mặc định của hàm (`activity`, 30 ngày)
+là định nghĩa nhãn v1 cũ, production không dùng.
 Chỉ dùng được với `as_of` mà `as_of + window_days` đã ở QUÁ KHỨ so với hiện tại (nếu không, nhãn
 chưa thể biết được — đây chính là nguyên tắc temporal split, tránh rò rỉ thông tin tương lai).
 """
@@ -20,7 +31,7 @@ from sqlalchemy.engine import Engine
 # thành "user đang hoạt động có tiếp tục hoạt động không". Nhãn `orders` tách nguồn nhãn khỏi nguồn
 # feature, buộc feature hành vi phải dự đoán thật sự (xuyên nguồn) chứ không đọc lại chính nó.
 LABEL_SOURCES = ("activity", "orders")
-DEFAULT_LABEL_SOURCE = "activity"
+DEFAULT_LABEL_SOURCE = "activity"  # mặc định của HÀM; train.py luôn truyền "orders"
 
 # Dân số mà nhãn churn CÓ NGHĨA: user chưa từng mua, hoặc mới mua 1 lần, thì không thể là "khách mua
 # hàng đã rời bỏ" — và cũng không phải đối tượng của campaign phát voucher cứu khách. Dùng chung cho
@@ -56,9 +67,6 @@ _ACTIVE_USERS_SQL = {
     ),
 }
 
-# Giữ tên cũ cho tương thích (có thể còn chỗ import).
-ACTIVE_USERS_SQL = _ACTIVE_USERS_SQL["activity"]
-
 
 def compute_churn_labels(
     engine: Engine,
@@ -76,8 +84,10 @@ def compute_churn_labels(
     if source not in _ACTIVE_USERS_SQL:
         raise ValueError(f"source phải thuộc {LABEL_SOURCES}, nhận được {source!r}")
 
+    # Cửa sổ nhãn = (as_of, as_of + window_days] — khoảng thời gian NGAY SAU mốc cắt.
     window_end = as_of + pd.Timedelta(days=window_days)
 
+    # Lấy tập user CÓ đặt đơn (hoặc có hoạt động, tuỳ `source`) trong cửa sổ đó.
     with engine.connect() as conn:
         active = pd.read_sql(
             _ACTIVE_USERS_SQL[source],
@@ -86,4 +96,5 @@ def compute_churn_labels(
         )
 
     active_user_ids = set(active["user_id"].tolist())
+    # Có trong tập -> 0 (ở lại); không có -> 1 (churn). User im lặng từ lâu nên cũng tự nhận 1.
     return {uid: (0 if uid in active_user_ids else 1) for uid in user_ids}
