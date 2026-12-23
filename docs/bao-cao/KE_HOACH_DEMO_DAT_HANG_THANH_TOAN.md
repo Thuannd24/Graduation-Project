@@ -20,7 +20,7 @@ Không có transaction chung giữa 3 database, nên bài toán là giữ đư�
 | **Tiền đúng** | Server tự tính giá; link VNPay ký HMAC-SHA512; callback kiểm chữ ký và số tiền |
 | **Kho đúng** | Redis trừ tạm bằng script Lua nguyên tử; MariaDB khóa dòng là sổ chính |
 | **Sự kiện không mất, không trùng** | Transactional Outbox + Debezium; consumer chống trùng bằng trạng thái |
-| **Lỗi giữa chừng thì tự sửa** | Saga có bước bù trừ; hết hạn thanh toán tự hủy; bước bù lỗi được thử lại |
+| **Lỗi giữa chừng thì tự sửa** | Saga có bướVc bù trừ; hết hạn thanh toán tự hủy; bước bù lỗi được thử lại |
 
 Luồng đơn COD (đường đi đúng):
 

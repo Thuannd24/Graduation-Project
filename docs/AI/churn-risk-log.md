@@ -2612,3 +2612,35 @@ trước cuối dữ liệu, dùng đúng model production trên đĩa (`2026100
 **Hạn chế E10**: quét mỗi ngày một lần (production quét mỗi giờ; mỗi lượt giờ nhìn cùng cửa sổ giỏ 24h nên số đủ điều kiện mỗi lượt không lớn hơn mức
 này nhiều); 53 ngày sau mốc cắt, dữ liệu 151 ngày; kết quả theo dõi chỉ 7 ngày (nhãn huấn luyện là 60 ngày); dữ liệu REES46 là hành vi thật nhưng
 dời ngày, nên tần suất bỏ giỏ của nhóm ≥ 2 đơn phản ánh bộ dữ liệu này.
+
+## 2026-12-23 — Slide bảo vệ AI churn + trang số liệu dự phòng (không chiếu)
+
+Hai sản phẩm cho buổi bảo vệ, không đổi code:
+
+- **Deck 14 slide** (artifact claude.ai `e118d2af-e51b-40cc-9b5e-decbad6f0490`): bài toán (giữ chân khách, tiền đúng chỗ qua phễu 4 tầng,
+  tích hợp linh hoạt nhờ xác suất) → cách giải (pipeline, dữ liệu REES46, xác suất, phễu, payload Kafka + campaign builder) → kết quả
+  (AUC 0,7354 ± 0,0138; recall 96,5% ở ngưỡng 0,38; ECE 0,081 → 0,035; hệ số ngân sách; lần quét thật 332.349 → 17.737 → 10.563 → 0;
+  feature store hơn 53 phút → 25,4 giây) → demo K1–K4 → giới hạn. Mỗi slide có lời thoại.
+- **Trang số liệu trả lời phản biện** (artifact `2179ae76-ebdd-4818-be0c-c3c1c7ab8108`): 10 câu hỏi, mỗi câu một thẻ có câu trả lời ngắn,
+  biểu đồ và bảng. Số trích bằng script từ `retrain_rees46_real.json`, `algorithm_comparison_full_rees46_real.json`, `ablation_rees46_real.json`,
+  `churn_design_choices_rees46_real.json`, `cart_recovery.json` và mục 2026-10-06 của log này; mỗi file dữ liệu kèm mã trích.
+
+Quyết định giữ nguyên: không đưa so sánh luật tay (rule vs AI) vào cả hai; hệ số ngân sách trình bày dạng tỉ lệ, không quy ra tiền.
+
+Điểm cần biết khi bị hỏi (đã ghi trên trang dự phòng):
+- Cây quyết định đơn thấp hơn LR 0,0122 AUC, **nằm trong** sàn nhiễu ±0,0138 (tài liệu phản biện cũ gộp nó vào nhóm "kém hơn").
+- Hệ số 60,27× ở K=25 dựa trên thứ hạng theo P trong nhóm trùng giá trị P sau isotonic (xem 2026-12-16), nên không vững; con số vững để dẫn là K=200: 12,75×.
+- Cổng At Risk không thêm độ chính xác (85,5% so với 86,6% khi lấy cùng số khách theo P); giá trị của K-Means là diễn giải.
+
+**Cập nhật cùng ngày — user chốt chỉ 3 slide cho phần AI.** Deck giờ có 3 slide chính để chiếu: (1) bài toán gốc: 63,1% trường hợp khách
+≥ 2 đơn không mua lại trong 60 ngày + ba yêu cầu; (2) cách giải quyết: ba khối AI chấm xác suất → phễu 4 tầng → nối vào khuyến mãi;
+(3) kết quả: mỗi yêu cầu so với khi chưa có hệ thống: chọn ngẫu nhiên 63,1% → nhóm At Risk 84,3% rời bỏ thật;
+200 voucher: phát ngẫu nhiên nhắm trúng 1,9% giá trị có nguy cơ mất (kỳ vọng = 200/10.501, tính tay) → xếp theo P × giá trị 23,46%;
+đổi chính sách: sửa code + deploy → kéo-thả; dải cuối: chấm 332.349 khách trong 25,4 giây.
+(Qua hai bản sửa: bản đầu "84,3% / 13–60× / 0 dòng code" đứng riêng thì chưa rõ; bản hai so P với P × giá trị và dùng ECE cho tích hợp thì
+user thấy không thể hiện được gì. Lý do: P với P × giá trị là so hai cách của chính AI, còn ECE là chỉ số mô hình chứ không phải bằng chứng tích hợp.
+Phát hiện phụ: chỉ xếp theo P (1,84%) gần bằng phát ngẫu nhiên (1,9%) về giá trị nhắm trúng.) 14 slide cũ giữ nguyên nhưng **ẩn khi trình chiếu** (slide dự phòng), mở khi hội đồng hỏi sâu.
+Slide kết quả dẫn 12,75× (200 voucher) làm số chính, 60× chỉ nhắc kèm, theo lưu ý về nhóm trùng P ở trên.
+
+Việc CHƯA làm: cập nhật số demo K1–K4 sau buổi tập nếu lệch kế hoạch (slide demo ẩn); slide ẩn "result-budget" và "closing" vẫn lấy 60×
+làm số chính; sửa `docs/bao-cao/CAU_HOI_PHAN_BIEN_AI_CHURN.md` dòng 27 (cây quyết định đơn nằm trong sàn nhiễu).

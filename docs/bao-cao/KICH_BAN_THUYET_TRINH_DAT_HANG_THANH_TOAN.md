@@ -15,6 +15,12 @@ Cách dùng file này:
 - **Phụ lục B**: hạn chế đã biết. **Không nói chủ động.**
 
 Bản toàn hệ thống: [KICH_BAN_THUYET_TRINH_TOAN_HE_THONG.md](KICH_BAN_THUYET_TRINH_TOAN_HE_THONG.md).
+
+Tài liệu giải thích sâu (để ôn và trả lời phản biện):
+[01 Đặt hàng](DAT_HANG_THANH_TOAN_01_ORDER.md) ·
+[02 Thanh toán](DAT_HANG_THANH_TOAN_02_THANH_TOAN.md) ·
+[03 Rollback phân tán + Saga](DAT_HANG_THANH_TOAN_03_ROLLBACK_SAGA.md) ·
+[04 Hệ thống sự kiện](DAT_HANG_THANH_TOAN_04_HE_THONG_SU_KIEN.md).
 Các bước demo D1-D8: [KE_HOACH_DEMO_DAT_HANG_THANH_TOAN.md](KE_HOACH_DEMO_DAT_HANG_THANH_TOAN.md) mục 3.
 
 ---
@@ -101,7 +107,7 @@ hạn của link không bao giờ dài hơn hạn giữ hàng của đơn.
 
 Khi VNPay gọi lại, server kiểm tra theo thứ tự: chữ ký, đơn có tồn tại không, số tiền có khớp không, rồi mới tới trạng
 thái. Callback lặp lại nhận mã 'đã xử lý' và không ghi gì thêm. Trang kết quả ở frontend không tin tham số trên URL mà
-hỏi lại server vài lần.
+hỏi lại trạng thái từ server.
 
 Hai tình huống biên được xử lý riêng. Thanh toán thất bại không hủy đơn: khách được thanh toán lại hoặc đổi sang COD.
 Còn tiền về muộn, khi lượt thanh toán đã hết hạn, thì hệ thống tự tạo yêu cầu hoàn tiền chứ không giữ tiền của khách."
@@ -151,10 +157,11 @@ Viết tắt: `OS` = `BE/order-service/src/main/java/com/ecommerce/orderservice`
 | Đ4 | Dựng URL VNPay, link không quá hạn giữ hàng | `PAY/service/impl/PaymentServiceImpl.java:1152-1211` (hạn: 1179-1184) |
 | Đ4 | HMAC-SHA512 | `PAY/service/impl/PaymentServiceImpl.java:1215-1216` |
 | Đ4 | Callback: 97 chữ ký, 01 không thấy đơn, 04 sai tiền, 02 đã xử lý | `PAY/service/impl/PaymentServiceImpl.java:474-578` |
-| Đ4 | Tiền về muộn → REFUND_PENDING + Refund | `PAY/service/impl/PaymentServiceImpl.java:551-566` |
+| Đ4 | Tiền về muộn → REFUND_PENDING + Refund | `PAY/service/impl/PaymentServiceImpl.java:551-575` |
 | Đ4 | Thất bại ở cổng không hủy đơn | `OS/event/consumer/PaymentKafkaConsumer.java:53-60` |
-| Đ4 | Điều kiện thanh toán lại / đổi COD | `PAY/service/impl/PaymentServiceImpl.java:956-959` |
-| Đ4 | Frontend hỏi lại server tối đa 5 lần, cách 2s | `FE/src/features/profile/pages/OrderDetailPage.jsx:32-48` |
+| Đ4 | Điều kiện thanh toán lại / đổi COD | `PAY/service/impl/PaymentServiceImpl.java:957-960` |
+| Đ4 | Frontend hỏi lại trạng thái từ server (lặp tối đa 5 lần, cách 2s, chỉ khi `PENDING` và `!canRetry`) | `FE/src/features/profile/pages/OrderDetailPage.jsx:32-48` |
+| Đ4 | IPN và return URL dùng chung endpoint, return URL cũng kiểm chữ ký | `PAY/controller/WebhookController.java:30, 64-66` |
 | Đ5 | 6 nơi gọi luồng hủy chung | `OS/service/impl/OrderServiceImpl.java:730, 799, 897, 946, 1088, 1176` (định nghĩa: 817) |
 | Đ5 | Tự hoàn tiền khi đơn bị hủy | `PAY/service/impl/PaymentServiceImpl.java:1234-1280` |
 | Đ5 | Scheduler gửi hoàn tiền mỗi phút | `PAY/scheduler/PaymentScheduler.java:44` |
@@ -173,9 +180,11 @@ Chỉ dùng khi bị hỏi.
 | "Kafka giao lại sự kiện của đơn nhiều món thì sao?" | Kiểm tra trùng dùng `Optional<…> findByOrderIdAndTransactionType` (`InventoryTransactionRepository.java:19`), đơn nhiều món có nhiều dòng nên truy vấn ném lỗi → sự kiện vào DLT | Thừa nhận lỗi đã biết; demo D5 chỉ dùng đơn 1 món |
 | "Thanh toán có chờ kho xác nhận không?" | Không: payment nhận đơn ở PENDING hoặc AWAITING_PAYMENT; đơn COD có thể đi thẳng PENDING → CONFIRMED | "Thiết kế lạc quan; kho báo thiếu sau đó thì đơn bị hủy và tự hoàn tiền (Đ5)" |
 | "Đơn đã giao vận chuyển mà kho mới báo thiếu?" | SHIPPED → CANCELLED không hợp lệ, sự kiện FAILED bị bỏ qua (`OrderStatusMachine.java:41`) | Thừa nhận khoảng trống, rất hiếm vì kho xử lý trong vài giây |
-| "Gọi VNPay có circuit breaker không?" | Chỉ có timeout; fallback Feign chưa bật circuit breaker | Thừa nhận |
+| "Gọi VNPay có circuit breaker không?" | Không. payment-service gọi VNPay và order-service bằng RestTemplate, chỉ có timeout kết nối 3s / đọc 5s (`RestTemplateConfig.java:28-29, 45-46`); circuit breaker chỉ có ở gateway (`payment-service-cb`). Riêng order-service có Feign fallbackFactory cho promotion/user nhưng không file yml nào bật `spring.cloud.openfeign.circuitbreaker`, nên fallback không chạy | Thừa nhận |
+| "Quay về từ VNPay, FE hỏi lại mấy lần?" | Vòng lặp chỉ chạy khi `PENDING && !canRetry` (`OrderDetailPage.jsx:40`); payment VNPay còn PENDING thì `canRetry = true` (`PaymentServiceImpl.java:957-959`), nên thường dừng sau lần hỏi đầu và hiện nút thanh toán lại | Nói rõ; trạng thái đúng vẫn được cập nhật khi IPN hoặc return URL tới |
+| "Refund bị VNPay từ chối thì sao?" | Chuyển `PENDING_MANUAL`; scheduler chỉ lấy `PENDING` (`PaymentServiceImpl.java:1284`), endpoint admin chỉ nhận payment SUCCESS/PARTIALLY_REFUNDED (`:613-616`), nên chưa có đường xử lý tiếp trong hệ thống | Thừa nhận: cần xử lý tay ngoài hệ thống |
 | "IPN có lọc IP VNPay không?" | Không, chỉ dựa vào chữ ký | "Chữ ký là lớp bảo vệ chính; lọc IP là lớp bổ sung chưa làm" |
-| "Chạy localhost có nhận IPN không?" | Không, VNPay không gọi được localhost; demo dùng trang trả về + hỏi lại server | Giải thích cách demo |
+| "Chạy localhost có nhận IPN không?" | Không, VNPay không gọi được localhost. Return URL dùng chung endpoint `vnpay-callback`, cũng kiểm chữ ký và cập nhật trạng thái, phân biệt bằng header `Accept` (`WebhookController.java:30, 64-66`) | Giải thích cách demo |
 | "Webhook vận chuyển có chống gửi lại?" | Có HMAC-SHA256 nhưng không có timestamp/nonce chống replay | Thừa nhận |
 | Mã "04" trả về cho trình duyệt | `WebhookController` không có thông điệp riêng cho mã 04 | Lỗi hiển thị nhỏ |
 | Nhãn trạng thái | Backend gọi PENDING là "Chờ xử lý", frontend hiện "Chờ xác nhận"; chuông admin không đếm AWAITING_PAYMENT | Lệch hiển thị, không ảnh hưởng dữ liệu |
